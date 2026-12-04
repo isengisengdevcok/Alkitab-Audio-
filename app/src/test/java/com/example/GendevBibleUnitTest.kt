@@ -129,4 +129,23 @@ class GendevBibleUnitTest {
             out.write(ByteArray(dataSize))
         }
     }
+
+    @Test
+    fun parseChapterAudioFileNameRecoversMetadataAfterApkUpgrade() {
+        val parsed = com.example.viewmodel.GendevBibleViewModel.parseChapterAudioFileName("tb_Mat_6_daniel_male.wav")
+        assertNotNull(parsed)
+        assertEquals("tb", parsed?.translation)
+        assertEquals("Mat", parsed?.bookAbbr)
+        assertEquals(6, parsed?.chapter)
+        assertEquals("daniel_male", parsed?.narratorId)
+
+        assertEquals(null, com.example.viewmodel.GendevBibleViewModel.parseChapterAudioFileName("invalid.mp3"))
+    }
+
+    @Test
+    fun sleepTimerDurationFormattingIsAccurate() {
+        assertEquals("15:00", com.example.viewmodel.GendevBibleViewModel.formatDuration(15 * 60_000L))
+        assertEquals("00:05", com.example.viewmodel.GendevBibleViewModel.formatDuration(5_000L))
+        assertEquals("00:00", com.example.viewmodel.GendevBibleViewModel.formatDuration(-100L))
+    }
 }

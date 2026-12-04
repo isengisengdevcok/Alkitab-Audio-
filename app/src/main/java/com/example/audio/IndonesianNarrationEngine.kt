@@ -132,15 +132,20 @@ class IndonesianNarrationEngine(private val context: Context) {
         val idVoices = engine.voices.orEmpty().filter {
             it.locale.language.equals("id", ignoreCase = true) ||
                 it.locale.language.equals("in", ignoreCase = true)
-        }
+        }.sortedWith(
+            // Strongly prefer local offline voices (!isNetworkConnectionRequired) for speed & zero network timeout
+            compareBy<Voice> { it.isNetworkConnectionRequired }
+                .thenByDescending { it.quality }
+        )
 
         val chosenVoice: Voice? = if (idVoices.isNotEmpty()) {
-            // Prefer high quality / local voices matching gender hints
             val genderHint = if (narrator.isMale) listOf("male", "id-id-x-dfz", "id-id-x-idc", "ard", "pria")
             else listOf("female", "id-id-x-dfe", "id-id-x-idd", "wanita")
-            idVoices.firstOrNull { v ->
+            val offlineIdVoices = idVoices.filter { !it.isNetworkConnectionRequired }
+            val preferredPool = offlineIdVoices.ifEmpty { idVoices }
+            preferredPool.firstOrNull { v ->
                 genderHint.any { hint -> v.name.lowercase().contains(hint) }
-            } ?: if (narrator.isMale && idVoices.size > 1) idVoices.last() else idVoices.first()
+            } ?: if (narrator.isMale && preferredPool.size > 1) preferredPool.last() else preferredPool.first()
         } else {
             null
         }
@@ -243,7 +248,14 @@ class IndonesianNarrationEngine(private val context: Context) {
                     val segFile = File(sessionDir, "v_${verse.verseNumber}_$index.wav")
                     // Verbatim scripture text only — zero AI alteration
                     val verbatimText = verse.content.trim()
-                    val synthResult = synthesizeVerseToFile(engine, verbatimText, segFile)
+                    val synthResult = synthesizeVerseWithRetry(
+                        text = verbatimText,
+                        outputFile = segFile,
+                        narrator = narrator,
+                        style = style,
+                        tempo = tempo,
+                        pitch = pitch
+                    )
                     if (synthResult.isFailure) {
                         return@withContext Result.failure(
                             synthResult.exceptionOrNull()
@@ -281,11 +293,68 @@ class IndonesianNarrationEngine(private val context: Context) {
         }
     }
 
+    private suspend fun synthesizeVerseWithRetry(
+        text: String,
+        outputFile: File,
+        narrator: NarratorProfile,
+        style: NarrationStyle,
+        tempo: Float,
+        pitch: Float,
+        maxAttempts: Int = 3
+    ): Result<Unit> {
+        var lastError: Throwable? = null
+        for (attempt in 1..maxAttempts) {
+            val activeEngine = tts
+            if (activeEngine == null) {
+                if (!ensureInitialized()) {
+                    return Result.failure(IllegalStateException("Mesin TTS tidak siap."))
+                }
+            }
+            val currentEngine = tts ?: return Result.failure(IllegalStateException("Mesin TTS tidak tersedia."))
+            val result = runCatching {
+                synthesizeVerseToFile(currentEngine, text, outputFile).getOrThrow()
+            }
+            if (result.isSuccess && outputFile.exists() && outputFile.length() > 44L) {
+                return Result.success(Unit)
+            }
+            lastError = result.exceptionOrNull()
+            // On timeout or transient TTS stall, re-initialize TTS engine before retrying
+            if (attempt < maxAttempts) {
+                runCatching { outputFile.delete() }
+                if (attempt >= 2) {
+                    resetTtsEngine()
+                    if (ensureInitialized()) {
+                        tts?.let { reloaded ->
+                            withContext(Dispatchers.Main) {
+                                configureVoice(reloaded, narrator, style, tempo, pitch)
+                            }
+                        }
+                    }
+                }
+                kotlinx.coroutines.delay(500L * attempt)
+            }
+        }
+        return Result.failure(
+            lastError ?: IllegalStateException("Sintesis ayat habis waktu setelah $maxAttempts percobaan.")
+        )
+    }
+
+    private suspend fun resetTtsEngine() = mutex.withLock {
+        pendingUtterances.values.forEach { cont ->
+            if (cont.isActive) cont.cancel()
+        }
+        pendingUtterances.clear()
+        runCatching { tts?.stop() }
+        runCatching { tts?.shutdown() }
+        tts = null
+        isInitialized = false
+    }
+
     private suspend fun synthesizeVerseToFile(
         engine: TextToSpeech,
         text: String,
         outputFile: File
-    ): Result<Unit> = withTimeout(25_000L) {
+    ): Result<Unit> = withTimeout(60_000L) {
         suspendCancellableCoroutine { cont ->
             val utteranceId = "seg_${UUID.randomUUID()}"
             pendingUtterances[utteranceId] = cont

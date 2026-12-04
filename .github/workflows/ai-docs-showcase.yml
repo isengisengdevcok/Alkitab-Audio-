@@ -1,0 +1,65 @@
+name: AI Feature Showcase & Screenshot Auto-Updater
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    paths:
+      - "app/src/**"
+      - "app/build.gradle.kts"
+      - "CHANGELOG.md"
+      - "docs/screenshots/**"
+  workflow_dispatch:
+    inputs:
+      regenerate_images:
+        description: "Regenerate showcase visual with Gemini AI (requires GEMINI_API_KEY secret)"
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ai-docs-showcase-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  update-showcase:
+    name: Update README Features & Screenshots with AI
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 20
+
+      - name: Set up Python 3
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run AI Feature & Screenshot Showcase Updater
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          REGEN_IMAGES: ${{ github.event.inputs.regenerate_images }}
+        run: |
+          if [ "$REGEN_IMAGES" = "true" ]; then
+            python3 scripts/update_ai_showcase.py --regenerate-images
+          else
+            python3 scripts/update_ai_showcase.py
+          fi
+
+      - name: Commit & Push Updated Showcase Docs (if changed)
+        run: |
+          if git diff --quiet && [ -z "$(git status --porcelain docs/screenshots docs/FEATURES_SHOWCASE.md README.md)" ]; then
+            echo "No showcase documentation changes detected."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md docs/FEATURES_SHOWCASE.md docs/screenshots/
+          git commit -m "docs(ai): auto-update APK feature showcase & screenshots [skip ci]"
+          git push

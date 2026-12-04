@@ -31,11 +31,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -43,8 +48,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -66,9 +73,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.audio.AudioPlayerState
+import com.example.audio.SleepTimerMode
 import com.example.domain.BibleBook
 import com.example.domain.BibleCatalog
 import com.example.domain.Testament
+import com.example.ui.theme.EmeraldOnline
+import com.example.viewmodel.GendevBibleViewModel
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -259,6 +269,20 @@ fun MiniAudioPlayerBar(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (playerState.isSleepTimerActive) {
+                    val timerText = when (playerState.sleepTimerMode) {
+                        SleepTimerMode.END_OF_CHAPTER -> "Akhir"
+                        SleepTimerMode.COUNTDOWN -> GendevBibleViewModel.formatDuration(playerState.sleepTimerRemainingMs)
+                        SleepTimerMode.OFF -> ""
+                    }
+                    StatusPillBadge(
+                        label = timerText,
+                        icon = Icons.Default.Bedtime,
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.padding(end = 4.dp)
                     )
                 }
                 IconButton(
@@ -459,6 +483,350 @@ fun BookChapterPickerSheet(
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * 1-Tap Book-Only Picker Sheet for downloading an entire book's offline audio
+ * without forcing the user to pick an individual chapter number.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BookOnlyPickerSheet(
+    downloadedCountByBook: Map<String, Int>,
+    onDismiss: () -> Unit,
+    onSelectBook: (BibleBook) -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var selectedTestament by remember { mutableStateOf(Testament.NEW) }
+    var searchQuery by remember { mutableStateOf("") }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 580.dp)
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Unduh Audio per Kitab (1 Ketuk)",
+                        style = MaterialTheme.typography.headlineSmall
+                    )
+                    Text(
+                        text = "Pilih kitab untuk langsung mengunduh seluruh pasalnya di latar belakang",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Default.Close, contentDescription = "Tutup pemilih kitab")
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Testament.entries.forEach { t ->
+                    FilterChip(
+                        selected = selectedTestament == t,
+                        onClick = { selectedTestament = t },
+                        label = { Text(t.labelId) },
+                        modifier = Modifier.testTag("book_only_testament_${t.name}")
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = { Text("Cari kitab (mis. Kejadian, Mazmur, Matius)...") },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("book_only_search_input")
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            val filtered = remember(selectedTestament, searchQuery) {
+                BibleCatalog.books.filter { book ->
+                    val matchesQuery = searchQuery.isBlank() ||
+                        book.name.contains(searchQuery, ignoreCase = true) ||
+                        book.abbr.contains(searchQuery, ignoreCase = true)
+                    if (searchQuery.isNotBlank()) matchesQuery
+                    else book.testament == selectedTestament
+                }
+            }
+
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(bottom = 28.dp)
+            ) {
+                items(filtered, key = { it.abbr }) { book ->
+                    val done = downloadedCountByBook[book.abbr] ?: 0
+                    val isComplete = done >= book.chapters
+                    Surface(
+                        onClick = {
+                            onSelectBook(book)
+                            onDismiss()
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (isComplete) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.78f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("book_only_item_${book.abbr}")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = book.name,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = when {
+                                        isComplete -> "Lengkap offline (${book.chapters}/${book.chapters} pasal)"
+                                        done > 0 -> "Tersimpan $done/${book.chapters} pasal • ketuk untuk lanjutkan"
+                                        else -> "${book.chapters} pasal • suasana ${book.defaultMood.title}"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (isComplete) EmeraldOnline else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Icon(
+                                imageVector = if (isComplete) Icons.Default.CheckCircle else Icons.Default.CloudDownload,
+                                contentDescription = if (isComplete) "Lengkap" else "Unduh kitab ${book.name}",
+                                tint = if (isComplete) EmeraldOnline else MaterialTheme.colorScheme.secondary
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Material 3 Sleep Timer Bottom Sheet for scheduling background playback auto-stop & app auto-close.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SleepTimerBottomSheet(
+    playerState: AudioPlayerState,
+    onDismiss: () -> Unit,
+    onSelectMinutes: (Int) -> Unit,
+    onSelectEndOfChapter: () -> Unit,
+    onExtendFiveMinutes: () -> Unit,
+    onCancelTimer: () -> Unit,
+    onToggleCloseAppOnEnd: (Boolean) -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val presetMinutes = listOf(5, 10, 15, 30, 45, 60)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Bedtime,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.secondary
+                    )
+                    Column {
+                        Text(
+                            text = "Timer Tidur & Matikan Otomatis",
+                            style = MaterialTheme.typography.headlineSmall
+                        )
+                        Text(
+                            text = "Berjalan di latar belakang walau layar mati",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Default.Close, contentDescription = "Tutup timer tidur")
+                }
+            }
+
+            if (playerState.isSleepTimerActive) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(
+                                text = "Timer Aktif",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                            Text(
+                                text = when (playerState.sleepTimerMode) {
+                                    SleepTimerMode.END_OF_CHAPTER -> "Berhenti di Akhir Pasal"
+                                    SleepTimerMode.COUNTDOWN ->
+                                        "Sisa ${GendevBibleViewModel.formatDuration(playerState.sleepTimerRemainingMs)}"
+                                    SleepTimerMode.OFF -> ""
+                                },
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (playerState.sleepTimerMode == SleepTimerMode.COUNTDOWN) {
+                                OutlinedButton(
+                                    onClick = onExtendFiveMinutes,
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("sleep_timer_extend_button")
+                                ) {
+                                    Text("+5 mnt")
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    onCancelTimer()
+                                    onDismiss()
+                                },
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("sleep_timer_cancel_button")
+                            ) {
+                                Text("Matikan")
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Preset grid (2 rows of 3)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                presetMinutes.chunked(3).forEach { rowPresets ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        rowPresets.forEach { mins ->
+                            Button(
+                                onClick = {
+                                    onSelectMinutes(mins)
+                                    onDismiss()
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                    contentColor = MaterialTheme.colorScheme.onSurface
+                                ),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("sleep_timer_preset_$mins")
+                            ) {
+                                Text("$mins mnt", fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+
+                Button(
+                    onClick = {
+                        onSelectEndOfChapter()
+                        onDismiss()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("sleep_timer_end_of_chapter")
+                ) {
+                    Text("Berhenti di Akhir Pasal Ini", fontWeight = FontWeight.SemiBold)
+                }
+            }
+
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Tutup Aplikasi Otomatis",
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        Text(
+                            text = "Audio meredup 5 detik terakhir, simpan posisi, lalu tutup layanan & aplikasi otomatis",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = playerState.sleepTimerCloseAppOnEnd,
+                        onCheckedChange = onToggleCloseAppOnEnd,
+                        modifier = Modifier.testTag("sleep_timer_close_app_switch")
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
         }
     }
 }

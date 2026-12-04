@@ -14,89 +14,60 @@
 
 ---
 
-## Fitur Utama yang Benar-Benar Diimplementasikan
+## Tangkapan Layar & Fitur Utama
 
-1. **Integrasi Sumber Alkitab (`sonnylazuardi/alkitab-api` & SABDA)**
-   - Mendukung endpoint GraphQL self-hosted `sonnylazuardi/alkitab-api` (`passages(version, book, chapter) { verses { verse type content } }`) serta parser langsung ke sumber hulu yang sama (`https://alkitab.mobi/<version>/<bookAbbr>/<chapter>/`).
-   - Terjemahan utama **Terjemahan Baru (TB)**, plus pilihan **TL**, **BIS**, dan **FAYH**.
-   - **Sinkronisasi SQLite Lokal (Room):** unduh 1 pasal, 1 kitab penuh (mis. Kejadian 1–50), Perjanjian Baru/Lama, atau seluruh 1.189 pasal, lengkap dengan progres live, pencegahan unduhan ganda, checkpoint **jeda & lanjutkan** saat koneksi terputus, dan pencarian ayat offline.
-   - Teks Alkitab dipertahankan **verbatim** — AI tidak pernah menciptakan atau mengubah teks Alkitab.
+<!-- AI-FEATURES-START -->
+<!-- Generated automatically by scripts/update_ai_showcase.py (Codebase Auto-Scan) on 2026-12-04 05:50 UTC -->
 
-2. **AI Audio Studio & Unduh Audio Offline Cerdas**
-   - **2 Profil Narator Bahasa Indonesia:** *Daniel (Pria Dewasa — Hangat & Berwibawa)* dan *Ruth (Wanita Dewasa — Lembut & Penuh Penghayatan)*.
-   - **Pengaturan Lengkap:** Gaya narasi (*Sinematik Film, Khidmat & Doa, Kisah Hangat, Dramatis & Agung, Lembut & Tenang*), tempo, intonasi, jeda antarayat, volume narator, dan pratinjau suara instan.
-   - **Unduh Audio Fleksibel untuk Offline:**
-     - Unduh **1 Pasal** langsung dari Reader atau Studio.
-     - Unduh **Audio 1 Kitab Penuh** sekaligus (misalnya seluruh Kitab Kejadian pasal 1–50 atau Yohanes 1–21) dengan progres per pasal, lewati pasal yang sudah ada, dan tombol Jeda.
-     - **Smart Offline Prefetch:** otomatis menyiapkan audio pasal berikutnya di latar belakang saat Anda sedang mendengarkan.
-     - **Paket Audio Cerdas Kurasi Gemini AI:** memilih 3–4 pasal sesuai tema rohani lalu otomatis mengunduh teks & menghasilkan berkas audio offline.
-   - Penggabungan segmen WAV terurut per ayat (`WavAudioMerger`) dengan metadata timestamp milidetik untuk sorotan ayat real-time.
-   - **Mode Google AI & Mode AI Lokal (Offline):** dilengkapi diagnostik RAM, penyimpanan, Android SDK, serta ketersediaan paket suara Bahasa Indonesia (`id-ID`) lokal secara transparan.
+### Tangkapan Layar & Pratinjau Fitur APK
 
-3. **Sistem Musik Latar Sinematik (100% Orisinal & Bebas Royalti)**
-   - 6 kategori instrumental stereo PCM WAV yang disintesis secara lokal dan mulus tanpa putus (*seamless loop*): **Creation**, **Worship**, **Miracle**, **Passion**, **Victory**, **Peace**, plus opsi **Tanpa Musik**.
-   - **Auto-Ducking Otomatis** saat narator berbicara dan naik halus pada jeda antarayat, fade-in/fade-out, volume narator & musik independen, serta pengaturan per pasal.
+| Cinematic Audio Player & Timer Tidur | Unduh Audio 1 Ketuk per Kitab (Latar Belakang) | AI Audio Studio & 6 Musik Sinematik |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/01_player_sleep_timer.jpg" width="240" alt="Cinematic Audio Player & Timer Tidur" /> | <img src="docs/screenshots/02_offline_per_book.jpg" width="240" alt="Unduh Audio 1 Ketuk per Kitab (Latar Belakang)" /> | <img src="docs/screenshots/03_ai_audio_studio.jpg" width="240" alt="AI Audio Studio & 6 Musik Sinematik" /> |
 
-4. **Cinematic Audio Player Profesional (Media3 / ExoPlayer)**
-   - Background playback stabil melalui `MediaSessionService` (`foregroundServiceType="mediaPlayback"`).
-   - Kontrol layar kunci, notifikasi media Android, serta dukungan tombol Bluetooth & headset (otomatis jeda jika headset terlepas).
-   - Navigasi per ayat, ulang ayat/pasal, kecepatan 0.75x–1.5x, simpan posisi terakhir otomatis, dan lanjut otomatis ke pasal berikutnya.
+### Fitur Utama Terkini (Codebase Auto-Scan)
 
-5. **AI Bible Assistant (Google Gemini via Firebase AI Logic)**
-   - Streaming respons menggunakan `gemini-4-hydrogen` (`ThinkingLevel.LOW`) dengan failover otomatis ke `gemini-3.5-flash-lite` (`ThinkingLevel.MINIMAL`).
-   - Menjelaskan konteks ayat, merangkum pasal, mencari ayat berdasarkan topik, menyarankan gaya narasi & musik, memeriksa pengucapan nama Alkitab, dan mendeteksi potensi kendala ritme audio.
-   - Selalu memisahkan secara tegas antara **Referensi Teks Alkitab Resmi** dan **Refleksi/Interpretasi AI**, serta tetap terpisah dari fitur baca & putar Alkitab offline.
+1. **Unduh Audio Offline 1 Ketuk per Kitab di Latar Belakang (`BookAudioDownloadService`)** — Cukup pilih 1 kitab (mis. Kejadian, Mazmur, Matius, Yohanes) tanpa klik per pasal. Menggunakan Android Foreground Service (`dataSync`) + `WakeLock`, prefetch teks 4x paralel, suara TTS lokal prioritas utama, serta timeout 60 detik & 3x auto-retry agar cepat dan tidak mudah putus walau layar mati.
+2. **Timer Tidur Latar Belakang & Tutup Aplikasi Otomatis (`SleepTimerMode`)** — Atur durasi 5–60 menit atau *Akhir Pasal* saat mendengarkan di latar belakang. Audio meredup halus (*fade-out* 5 detik terakhir), posisi ayat tersimpan otomatis, lalu layanan media dan aplikasi dapat ditutup otomatis.
+3. **Update APK Aman Tanpa Menghapus Audio Offline** — Database SQLite Room non-destruktif, aturan `backup_rules` & `data_extraction_rules`, `versionCode` naik otomatis di CI, dan pemulihan indeks otomatis (`reconcileOfflineAudioStorage`) menjaga seluruh audio & teks offline tetap utuh saat memperbarui APK.
+4. **Integrasi Sumber Alkitab (`sonnylazuardi/alkitab-api` & SABDA + Dukungan `bible_seed.json`)** — Mempertahankan teks Terjemahan Baru (TB) secara verbatim tanpa diubah AI, otomatis menyimpan teks pasal di SQLite saat dibaca/diunduh, serta mendukung auto-impor paket `assets/bible_seed.json` jika tersedia.
+5. **6 Kategori Musik Latar Sinematik Bebas Royalti + Auto-Ducking** — *Creation, Worship, Miracle, Passion, Victory, Peace* dengan volume narator & musik independen, fade-in/out mulus, serta peredupan otomatis saat narator berbicara.
+6. **AI Audio Studio & AI Bible Assistant (Google Gemini via Firebase AI Logic)** — 2 narator Indonesia (*Daniel* & *Ruth*), arahan ekspresi sinematik, paket audio kurasi AI, serta tanya-jawab konteks ayat yang memisahkan teks Alkitab resmi dari refleksi AI.
+7. **Antarmuka Material Design 3 / Material You (7 Layar Utama)** — Mencakup `AiAssistantScreen, AiAudioStudioScreen, AudioPlayerScreen, BibleReaderScreen, HomeScreen, OfflineLibraryScreen, SettingsScreen` dengan tema *Luxury Dark Sanctuary*.
 
-6. **7 Halaman Inti Material Design 3 / Material You**
-   - `Home`, `Bible Reader`, `Cinematic Audio Player`, `AI Audio Studio`, `Offline Library`, `AI Bible Assistant`, dan `Settings`.
+_Terakhir disinkronkan otomatis: **2026-12-04 05:50 UTC** • Lihat detail arsitektur di [`docs/FEATURES_SHOWCASE.md`](docs/FEATURES_SHOWCASE.md)._
+<!-- AI-FEATURES-END -->
 
 ---
 
 ## Catatan Transparansi Arsitektur & Batasan
 
-- **Native Android (Kotlin + Jetpack Compose) vs Tauri v2:** Lingkungan build AI Studio Android saat ini menargetkan toolchain Native Android Gradle (`Kotlin`, `Jetpack Compose`, `Room SQLite`, `Media3 ExoPlayer`, `Firebase AI Logic`) dan tidak menyediakan runtime Tauri v2 / Cargo / Android NDK di container preview. Agar aplikasi **benar-benar dapat di-build, diuji, dan dijalankan langsung sebagai APK Android profesional tanpa mockup**, seluruh fitur inti diimplementasikan secara penuh dalam arsitektur Native Android modern.
-- **Kualitas Suara TTS:** Sintesis berkas WAV lokal memanfaatkan mesin Text-to-Speech Bahasa Indonesia pada perangkat Android (`id-ID`) dipadukan dengan arahan ekspresi, tempo, dan jeda dari Gemini AI. Kualitas suara sangat bergantung pada paket suara Bahasa Indonesia (Google Speech Services) yang terpasang di perangkat pengguna. Model TTS neural lokal eksternal (mis. Piper/ONNX) didokumentasikan pada arsitektur diagnostik dan tidak dibundel di dalam APK agar ukuran APK tetap ramping.
-- **Push GitHub & Release:** Lingkungan agen ini tidak memiliki kredensial GitHub pribadi Anda. Seluruh kode sumber, dokumentasi, dan workflow `.github/workflows/android-release.yml` telah disiapkan lengkap; gunakan menu **Push to GitHub** di AI Studio lalu buat tag `v1.0.0` untuk memicu rilis APK otomatis di GitHub Releases.
+- **Native Android (Kotlin + Jetpack Compose) vs Tauri v2:** Lingkungan build AI Studio Android menargetkan toolchain Native Android Gradle (`Kotlin`, `Jetpack Compose`, `Room SQLite`, `Media3 ExoPlayer`, `Firebase AI Logic`). Seluruh fitur inti diimplementasikan penuh secara Native Android agar cepat, stabil di latar belakang, dan langsung dapat di-build menjadi APK.
+- **Teks Alkitab Offline & Hak Cipta:** Teks resmi *Terjemahan Baru (TB)* merupakan hak cipta © **Lembaga Alkitab Indonesia (LAI) 1974**, sehingga tidak dibundel secara ilegal di dalam repositori publik. Aplikasi otomatis mengambil & menyimpan teks pasal secara paralel ke SQLite saat dibaca atau saat mengunduh audio kitab (sehingga pengguna cukup fokus memilih **Audio per Kitab**), dan mendukung auto-impor paket `app/src/main/assets/bible_seed.json` pada peluncuran pertama jika Anda menempatkan dataset berlisensi/domain publik milik sendiri.
+- **Kualitas & Kecepatan Suara TTS:** Sintesis audio memprioritaskan paket suara Bahasa Indonesia (`id-ID`) lokal/offline perangkat agar cepat dan anti-timeout (timeout 60 detik + 3x retry otomatis), berjalan di latar belakang via `BookAudioDownloadService`.
 
 ---
 
-## Persyaratan Pengembangan & Cara Build Lokal
+## Update APK Tanpa Menghapus Data Audio Lama
 
-- **JDK:** 17 atau 21 (Temurin disarankan)
-- **Android SDK:** Compile SDK 36, Min SDK 24 (Android 7.0+)
-- **Gradle:** 9.1.0+
-
-```bash
-# 1. Jalankan unit test JVM
-gradle :app:testDebugUnitTest
-
-# 2. Build Debug APK
-gradle :app:assembleDebug
-# Output: app/build/outputs/apk/debug/app-debug.apk
-
-# 3. Build Release APK (membutuhkan keystore & environment variables)
-export KEYSTORE_PATH=/path/ke/my-upload-key.jks
-export STORE_PASSWORD=***
-export KEY_PASSWORD=***
-gradle :app:assembleRelease
-```
+Agar pembaruan APK berikutnya menimpa instalasi lama secara langsung (*in-place update*) dan **tidak menghapus audio offline yang sudah diunduh**:
+1. **Di sisi aplikasi (sudah aktif otomatis):** Room SQLite non-destruktif, `backup_rules.xml` & `data_extraction_rules.xml` melindungi database dan folder `audio_chapters`, `reconcileOfflineAudioStorage()` memulihkan indeks audio lokal saat aplikasi dibuka, serta `versionCode` naik otomatis di setiap build GitHub Actions.
+2. **Di sisi GitHub Secrets (wajib untuk tanda tangan permanen):** Android hanya mengizinkan update tanpa uninstall jika tanda tangan APK lama & baru identik. Tambahkan 3 secret berikut di **Repository Settings -> Secrets and variables -> Actions**:
+   - `ANDROID_KEYSTORE_BASE64`: hasil `base64 -w 0 my-upload-key.jks`
+   - `ANDROID_STORE_PASSWORD`: password keystore
+   - `ANDROID_KEY_PASSWORD`: password key alias `upload`
+   *(Opsional: tambahkan `ANDROID_DEBUG_KEYSTORE_BASE64` jika ingin Debug APK juga konsisten antar-build CI.)*
 
 ---
 
-## Otomatisasi GitHub Actions & Unduh APK dari Releases
+## Otomatisasi GitHub Actions (APK Release & AI Docs Showcase)
 
-Workflow berada di `.github/workflows/android-release.yml` dan otomatis menjalankan unit test, build APK, serta mempublikasikan berkas `.apk` langsung ke **GitHub Releases** pada:
-- Push ke branch `main` atau `master` (otomatis memperbarui release `latest`)
-- Pembuatan tag versi `v*` (contoh: `git tag v1.0.0 && git push origin v1.0.0`)
-- Pemicu manual via tab **Actions -> Run workflow** (opsional mengisi label versi seperti `v1.0.0`)
-
-### Mengaktifkan Signed Release APK di GitHub Secrets
-Tambahkan 3 secret berikut pada **Repository Settings -> Secrets and variables -> Actions**:
-- `ANDROID_KEYSTORE_BASE64`: hasil `base64 -w 0 my-upload-key.jks`
-- `ANDROID_STORE_PASSWORD`: password keystore
-- `ANDROID_KEY_PASSWORD`: password key alias `upload`
-
-Jika secret signing belum diisi, workflow tetap berhasil menjalankan unit test dan mengunggah **Debug APK** langsung ke **GitHub Releases** serta **Actions Artifacts** secara transparan tanpa memalsukan tanda tangan release.
+1. **Build & Release APK Otomatis (`.github/workflows/android-release.yml`):**
+   - Berjalan otomatis pada push ke `main`/`master`, tag `v*`, dan manual via **Actions -> Run workflow**.
+   - Selalu membangun **2 APK sekaligus (Debug APK & Release APK)** dan mengunggahnya langsung ke **GitHub Releases** & **Actions Artifacts**.
+2. **Pembaruan Otomatis Fitur & Screenshot oleh AI (`.github/workflows/ai-docs-showcase.yml`):**
+   - Berjalan otomatis setiap ada perubahan kode di `app/src/**` (atau manual via **Actions -> AI Feature Showcase & Screenshot Auto-Updater**).
+   - Menjalankan `scripts/update_ai_showcase.py`: jika secret `GEMINI_API_KEY` diisi di GitHub Secrets, **Google Gemini AI** otomatis memperbarui ringkasan fitur terbaru pada `README.md`, `docs/FEATURES_SHOWCASE.md`, serta dapat menyegarkan visual showcase saat opsi `regenerate_images` diaktifkan. Tanpa secret pun, skrip tetap berjalan dalam mode *Codebase Auto-Scan* tanpa error.
 
 ---
 

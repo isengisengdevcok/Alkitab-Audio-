@@ -2,7 +2,9 @@ package com.example.audio
 
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
+import android.os.SystemClock
 import android.util.Log
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -31,6 +33,13 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 private const val TAG = "CinematicAudioCtrl"
+private const val SLEEP_FADE_WINDOW_MS = 5_000L
+
+enum class SleepTimerMode {
+    OFF,
+    COUNTDOWN,
+    END_OF_CHAPTER
+}
 
 data class AudioPlayerState(
     val isLoaded: Boolean = false,
@@ -55,10 +64,16 @@ data class AudioPlayerState(
     val playbackSpeed: Float = 1.0f,
     val repeatMode: RepeatMode = RepeatMode.OFF,
     val autoAdvanceChapter: Boolean = true,
+    val sleepTimerMode: SleepTimerMode = SleepTimerMode.OFF,
+    val sleepTimerRemainingMs: Long = 0L,
+    val sleepTimerCloseAppOnEnd: Boolean = true,
     val statusMessage: String? = null
 ) {
     val progressFraction: Float
         get() = if (durationMs > 0L) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+
+    val isSleepTimerActive: Boolean
+        get() = sleepTimerMode != SleepTimerMode.OFF
 }
 
 /**
@@ -75,13 +90,16 @@ class CinematicAudioController(
     private val context: Context,
     private val musicSynthesizer: CinematicMusicSynthesizer,
     private val onChapterEnded: (bookAbbr: String, chapter: Int) -> Unit,
-    private val onSavePosition: (bookAbbr: String, chapter: Int, verse: Int, positionMs: Long) -> Unit
+    private val onSavePosition: (bookAbbr: String, chapter: Int, verse: Int, positionMs: Long) -> Unit,
+    private val onSleepTimerCompleted: (closeApp: Boolean) -> Unit = {}
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var mediaController: MediaController? = null
     private var musicPlayer: ExoPlayer? = null
     private var tickerJob: Job? = null
     private var fadeJob: Job? = null
+    private var sleepTimerJob: Job? = null
+    private var sleepTimerDeadlineElapsedMs: Long = 0L
     private var currentMusicGain = 0f
     private var loadedMood: CinematicMood? = null
 
@@ -146,6 +164,10 @@ class CinematicAudioController(
             _state.value = _state.value.copy(isBuffering = playbackState == Player.STATE_BUFFERING)
             if (playbackState == Player.STATE_ENDED) {
                 val s = _state.value
+                if (s.sleepTimerMode == SleepTimerMode.END_OF_CHAPTER) {
+                    completeSleepTimerNow()
+                    return
+                }
                 when (s.repeatMode) {
                     RepeatMode.CHAPTER -> {
                         mediaController?.seekTo(0L)
@@ -318,6 +340,131 @@ class CinematicAudioController(
         _state.value = _state.value.copy(autoAdvanceChapter = enabled)
     }
 
+    // ==================== BACKGROUND SLEEP TIMER ====================
+
+    fun setSleepTimerMinutes(minutes: Int) {
+        if (minutes <= 0) {
+            cancelSleepTimer()
+            return
+        }
+        val durationMs = minutes * 60_000L
+        sleepTimerDeadlineElapsedMs = SystemClock.elapsedRealtime() + durationMs
+        _state.value = _state.value.copy(
+            sleepTimerMode = SleepTimerMode.COUNTDOWN,
+            sleepTimerRemainingMs = durationMs
+        )
+        startSleepTimerCountdownLoop()
+    }
+
+    fun setSleepTimerEndOfChapter() {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        sleepTimerDeadlineElapsedMs = 0L
+        restoreNarratorVolumeIfNeeded()
+        _state.value = _state.value.copy(
+            sleepTimerMode = SleepTimerMode.END_OF_CHAPTER,
+            sleepTimerRemainingMs = 0L
+        )
+    }
+
+    fun extendSleepTimerMinutes(extraMinutes: Int = 5) {
+        val extraMs = extraMinutes.coerceAtLeast(1) * 60_000L
+        val now = SystemClock.elapsedRealtime()
+        if (_state.value.sleepTimerMode == SleepTimerMode.COUNTDOWN && sleepTimerDeadlineElapsedMs > now) {
+            sleepTimerDeadlineElapsedMs += extraMs
+            val remaining = (sleepTimerDeadlineElapsedMs - now).coerceAtLeast(0L)
+            restoreNarratorVolumeIfNeeded()
+            _state.value = _state.value.copy(sleepTimerRemainingMs = remaining)
+        } else {
+            setSleepTimerMinutes(extraMinutes)
+        }
+    }
+
+    fun cancelSleepTimer() {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        sleepTimerDeadlineElapsedMs = 0L
+        restoreNarratorVolumeIfNeeded()
+        _state.value = _state.value.copy(
+            sleepTimerMode = SleepTimerMode.OFF,
+            sleepTimerRemainingMs = 0L
+        )
+        updateMusicGainSmooth()
+    }
+
+    fun setSleepTimerCloseAppOnEnd(enabled: Boolean) {
+        _state.value = _state.value.copy(sleepTimerCloseAppOnEnd = enabled)
+    }
+
+    private fun restoreNarratorVolumeIfNeeded() {
+        mediaController?.volume = _state.value.narratorVolume.coerceIn(0f, 1f)
+    }
+
+    private fun startSleepTimerCountdownLoop() {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = scope.launch {
+            while (isActive && _state.value.sleepTimerMode == SleepTimerMode.COUNTDOWN) {
+                val remaining = (sleepTimerDeadlineElapsedMs - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+                _state.value = _state.value.copy(sleepTimerRemainingMs = remaining)
+
+                // Smooth 5-second cinematic fade-out of narration + music before stopping
+                if (remaining in 1L..SLEEP_FADE_WINDOW_MS) {
+                    val fadeScale = (remaining.toFloat() / SLEEP_FADE_WINDOW_MS).coerceIn(0f, 1f)
+                    mediaController?.volume = (_state.value.narratorVolume * fadeScale).coerceIn(0f, 1f)
+                    val fadedMusic = (computeTargetMusicGain() * fadeScale).coerceIn(0f, 1f)
+                    currentMusicGain = fadedMusic
+                    musicPlayer?.volume = fadedMusic
+                }
+
+                if (remaining <= 0L) {
+                    completeSleepTimerNow()
+                    break
+                }
+                delay(500L)
+            }
+        }
+    }
+
+    private fun completeSleepTimerNow() {
+        val current = _state.value
+        val shouldCloseApp = current.sleepTimerCloseAppOnEnd
+
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        sleepTimerDeadlineElapsedMs = 0L
+
+        if (current.isLoaded) {
+            onSavePosition(current.bookAbbr, current.chapter, current.activeVerseNumber, current.positionMs)
+        }
+
+        // Stop playback & foreground service notification cleanly
+        fadeJob?.cancel()
+        musicPlayer?.apply {
+            volume = 0f
+            pause()
+        }
+        currentMusicGain = 0f
+
+        mediaController?.apply {
+            pause()
+            stop()
+            volume = current.narratorVolume.coerceIn(0f, 1f)
+        }
+
+        runCatching {
+            context.stopService(Intent(context, BiblePlaybackService::class.java))
+        }
+
+        _state.value = _state.value.copy(
+            isPlaying = false,
+            sleepTimerMode = SleepTimerMode.OFF,
+            sleepTimerRemainingMs = 0L,
+            statusMessage = "Timer tidur selesai. Pemutaran latar belakang dihentikan."
+        )
+
+        onSleepTimerCompleted(shouldCloseApp)
+    }
+
     private fun prepareMusicTrack(mood: CinematicMood, startImmediately: Boolean) {
         if (mood == CinematicMood.NONE) {
             loadedMood = mood
@@ -461,6 +608,7 @@ class CinematicAudioController(
     }
 
     fun release() {
+        sleepTimerJob?.cancel()
         tickerJob?.cancel()
         fadeJob?.cancel()
         mediaController?.removeListener(narrationListener)

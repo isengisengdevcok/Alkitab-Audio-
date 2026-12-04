@@ -404,6 +404,11 @@ fun GendevAudioBibleApp(viewModel: GendevBibleViewModel) {
                                 onSetAutoDucking = viewModel::setAutoDucking,
                                 onSetMood = viewModel::setPlayerMood,
                                 onSetSpeed = viewModel::setPlaybackSpeed,
+                                onSetSleepTimerMinutes = viewModel::setSleepTimerMinutes,
+                                onSetSleepTimerEndOfChapter = viewModel::setSleepTimerEndOfChapter,
+                                onExtendSleepTimer = { viewModel.extendSleepTimer(5) },
+                                onCancelSleepTimer = viewModel::cancelSleepTimer,
+                                onSetSleepTimerCloseApp = viewModel::setSleepTimerCloseAppOnEnd,
                                 onOpenStudio = {
                                     navController.popBackStack()
                                     navigateTopLevel(AppRoutes.STUDIO)

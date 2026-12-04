@@ -41,8 +41,11 @@ data class FetchedChapter(
  */
 class AlkitabApiClient(
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .writeTimeout(20, TimeUnit.SECONDS)
+        .callTimeout(45, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
         .followRedirects(true)
         .build()
 ) {
@@ -55,7 +58,7 @@ class AlkitabApiClient(
     ): Result<FetchedChapter> = withContext(Dispatchers.IO) {
         val cleanUrl = customGraphQlUrl.trim()
         if (cleanUrl.isNotEmpty()) {
-            val graphQlResult = runCatching {
+            val graphQlResult = retryWithBackoff(maxAttempts = 2) {
                 fetchFromAlkitabApiGraphQl(cleanUrl, translation, book, chapter)
             }
             if (graphQlResult.isSuccess && graphQlResult.getOrNull()?.verses?.isNotEmpty() == true) {
@@ -63,9 +66,28 @@ class AlkitabApiClient(
             }
         }
 
-        runCatching {
+        retryWithBackoff(maxAttempts = 3) {
             fetchFromAlkitabMobiUpstream(translation, book, chapter)
         }
+    }
+
+    private suspend fun <T> retryWithBackoff(
+        maxAttempts: Int,
+        initialDelayMs: Long = 650L,
+        block: () -> T
+    ): Result<T> {
+        var lastError: Throwable? = null
+        var delayMs = initialDelayMs
+        for (attempt in 1..maxAttempts) {
+            val result = runCatching(block)
+            if (result.isSuccess) return result
+            lastError = result.exceptionOrNull()
+            if (attempt < maxAttempts) {
+                kotlinx.coroutines.delay(delayMs)
+                delayMs = (delayMs * 2L).coerceAtMost(3_500L)
+            }
+        }
+        return Result.failure(lastError ?: IOException("Gagal terhubung ke server Alkitab setelah $maxAttempts percobaan."))
     }
 
     private fun fetchFromAlkitabApiGraphQl(

@@ -119,9 +119,14 @@ jobs:
 
       - name: Ensure debug keystore exists for CI debug build
         shell: bash
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
         run: |
           if [ ! -f debug.keystore ]; then
-            if [ -f debug.keystore.base64 ]; then
+            if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+              echo "$DEBUG_KEYSTORE_BASE64" | base64 -d > debug.keystore
+              echo "Restored persistent debug keystore from GitHub Secrets (enables in-place Debug APK updates)."
+            elif [ -f debug.keystore.base64 ]; then
               base64 -d debug.keystore.base64 > debug.keystore
             else
               keytool -genkeypair -v \
@@ -136,7 +141,7 @@ jobs:
             fi
           fi
 
-      - name: Configure optional release signing from GitHub Secrets
+      - name: Configure release signing (GitHub Secrets or ephemeral CI keystore)
         id: signing
         shell: bash
         env:
@@ -144,14 +149,53 @@ jobs:
           STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          set -euo pipefail
+          KEYSTORE_FILE="${GITHUB_WORKSPACE}/my-upload-key.jks"
+
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
-            echo "signed_release=true" >> "$GITHUB_OUTPUT"
-            echo "Release keystore configured securely from GitHub Secrets."
+            echo "$KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_FILE"
+            {
+              echo "KEYSTORE_PATH=$KEYSTORE_FILE"
+              echo "STORE_PASSWORD=$STORE_PASSWORD"
+              echo "KEY_PASSWORD=$KEY_PASSWORD"
+            } >> "$GITHUB_ENV"
+            echo "signing_mode=production" >> "$GITHUB_OUTPUT"
+            echo "Production release keystore configured securely from GitHub Secrets."
           else
-            echo "signed_release=false" >> "$GITHUB_OUTPUT"
-            echo "Notice: ANDROID_KEYSTORE_BASE64 / ANDROID_STORE_PASSWORD / ANDROID_KEY_PASSWORD secrets are not configured. Signed release APK will be skipped transparently; Debug APK will still be built and attached."
+            CI_PASS="$(openssl rand -hex 24)"
+            echo "::add-mask::$CI_PASS"
+            keytool -genkeypair -v \
+              -keystore "$KEYSTORE_FILE" \
+              -storepass "$CI_PASS" \
+              -alias upload \
+              -keypass "$CI_PASS" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 365 \
+              -dname "CN=Gendev Audio Bible CI,O=Gendev,C=ID"
+            {
+              echo "KEYSTORE_PATH=$KEYSTORE_FILE"
+              echo "STORE_PASSWORD=$CI_PASS"
+              echo "KEY_PASSWORD=$CI_PASS"
+            } >> "$GITHUB_ENV"
+            echo "signing_mode=ci-ephemeral" >> "$GITHUB_OUTPUT"
+            echo "Notice: Production signing secrets not configured. Generated an ephemeral CI keystore so both Debug and installable Release APKs are built."
           fi
+
+      - name: Compute Monotonic Version Code for In-Place Updates
+        shell: bash
+        run: |
+          VERSION_CODE=$((GITHUB_RUN_NUMBER + 10))
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            VERSION_NAME="${GITHUB_REF#refs/tags/v}"
+          else
+            VERSION_NAME="1.1.${GITHUB_RUN_NUMBER}"
+          fi
+          {
+            echo "ANDROID_VERSION_CODE=$VERSION_CODE"
+            echo "ANDROID_VERSION_NAME=$VERSION_NAME"
+          } >> "$GITHUB_ENV"
+          echo "Using monotonic versionCode=$VERSION_CODE, versionName=$VERSION_NAME"
 
       - name: Run JVM Unit Tests
         run: gradle :app:testDebugUnitTest --tests "com.example.GendevBibleUnitTest" --tests "com.example.ExampleUnitTest" --stacktrace
@@ -159,20 +203,20 @@ jobs:
       - name: Build Debug APK
         run: gradle :app:assembleDebug --stacktrace
 
-      - name: Build Signed Release APK (when signing secrets configured)
-        if: steps.signing.outputs.signed_release == 'true'
-        env:
-          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
-          STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      - name: Build Release APK
         run: gradle :app:assembleRelease --stacktrace
+
+      - name: Clean up temporary keystore files
+        if: always()
+        shell: bash
+        run: rm -f "${GITHUB_WORKSPACE}/my-upload-key.jks"
 
       - name: Resolve Version & Package Consistent APK Filenames
         id: package
         shell: bash
         env:
           INPUT_RELEASE_VERSION: ${{ github.event.inputs.release_version }}
-          SIGNED_RELEASE: ${{ steps.signing.outputs.signed_release }}
+          SIGNING_MODE: ${{ steps.signing.outputs.signing_mode }}
         run: |
           set -euo pipefail
 
@@ -205,16 +249,17 @@ jobs:
           DEBUG_DEST="dist/Gendev-Audio-Bible-${FILE_LABEL}-debug.apk"
           cp "$DEBUG_SRC" "$DEBUG_DEST"
 
-          RELEASE_DEST=""
-          if [ "$SIGNED_RELEASE" = "true" ]; then
-            RELEASE_SRC="app/build/outputs/apk/release/app-release.apk"
-            if [ ! -f "$RELEASE_SRC" ]; then
-              echo "ERROR: Signed Release APK not found at $RELEASE_SRC"
-              exit 1
-            fi
-            RELEASE_DEST="dist/Gendev-Audio-Bible-${FILE_LABEL}.apk"
-            cp "$RELEASE_SRC" "$RELEASE_DEST"
+          RELEASE_SRC="app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$RELEASE_SRC" ]; then
+            echo "ERROR: Release APK not found at $RELEASE_SRC"
+            exit 1
           fi
+          if [ "$SIGNING_MODE" = "production" ]; then
+            RELEASE_DEST="dist/Gendev-Audio-Bible-${FILE_LABEL}-release.apk"
+          else
+            RELEASE_DEST="dist/Gendev-Audio-Bible-${FILE_LABEL}-release-ci-signed.apk"
+          fi
+          cp "$RELEASE_SRC" "$RELEASE_DEST"
 
           ls -lh dist/
 
@@ -239,12 +284,14 @@ jobs:
         shell: bash
         env:
           RELEASE_TAG: ${{ steps.package.outputs.release_tag }}
-          SIGNED_RELEASE: ${{ steps.signing.outputs.signed_release }}
+          SIGNING_MODE: ${{ steps.signing.outputs.signing_mode }}
+          DEBUG_APK: ${{ steps.package.outputs.debug_apk }}
+          RELEASE_APK: ${{ steps.package.outputs.release_apk }}
         run: |
-          if [ "$SIGNED_RELEASE" = "true" ]; then
-            SIGNING_STATUS="Signed Release APK + Debug APK terlampir"
+          if [ "$SIGNING_MODE" = "production" ]; then
+            SIGNING_STATUS="Release APK (Production Keystore dari GitHub Secrets) + Debug APK terlampir"
           else
-            SIGNING_STATUS="Debug APK terlampir untuk instalasi & pengujian (Tambahkan GitHub Secrets signing untuk menghasilkan Signed Release APK)"
+            SIGNING_STATUS="Release APK (CI-Signed sementara untuk instalasi & pengujian) + Debug APK terlampir. Untuk signing permanen Play Store / update tanpa uninstall, tambahkan ANDROID_KEYSTORE_BASE64, ANDROID_STORE_PASSWORD, dan ANDROID_KEY_PASSWORD di GitHub Secrets."
           fi
 
           cat <<EOF > dist/release-notes.md
@@ -253,20 +300,22 @@ jobs:
           ## Status Build Otomatis
           - **Status:** CI Build & Unit Tests Berhasil (Run #${GITHUB_RUN_NUMBER})
           - **Commit:** \`${GITHUB_SHA}\`
+          - **Berkas APK:**
+            - **Release APK:** \`$(basename "$RELEASE_APK")\`
+            - **Debug APK:** \`$(basename "$DEBUG_APK")\`
           - **Signing:** ${SIGNING_STATUS}
           - **Kompatibilitas Android:** Android 7.0+ (minSdk 24, targetSdk 36)
 
-          ## Sorotan Fitur
-          - Integrasi Alkitab Bahasa Indonesia (**Terjemahan Baru / TB**) mengikuti skema \`sonnylazuardi/alkitab-api\` & Alkitab Mobile SABDA (\`alkitab.mobi\`) dengan sinkronisasi lokal SQLite (Room) yang dapat dilanjutkan.
-          - **Unduh Audio Offline per Pasal, per Kitab penuh (mis. Kitab Kejadian 1–50), Smart Prefetch otomatis**, serta **Paket Kurasi Gemini AI**.
-          - **Cinematic Audio Player (Media3 / ExoPlayer)** dengan background playback, kontrol layar kunci & notifikasi, dukungan Bluetooth/headset, dan sorotan ayat real-time.
-          - **6 Kategori Musik Latar Sinematik Bebas Royalti** (*Creation, Worship, Miracle, Passion, Victory, Peace*) dengan auto-ducking, fade-in/out, dan kontrol volume independen.
-          - **AI Bible Assistant** & **AI Audio Studio Director** ditenagai Google Gemini via Firebase AI Logic + App Check (tanpa menanam API key di APK).
+          ## Sorotan Fitur Terbaru
+          - **Unduh Audio Offline 1 Ketuk per Kitab di Latar Belakang (`BookAudioDownloadService`)**: Tetap berjalan walau layar mati/pindah aplikasi, prefetch teks 4x paralel, prioritas suara TTS lokal cepat, timeout 60 detik + 3x retry otomatis agar anti-timeout.
+          - **Timer Tidur Latar Belakang & Tutup Aplikasi Otomatis**: Pilih 5–60 menit atau *Akhir Pasal*; audio meredup halus 5 detik terakhir, simpan posisi otomatis, lalu hentikan layanan & tutup aplikasi otomatis.
+          - **Update APK Tanpa Hapus Audio Offline**: Room SQLite non-destruktif, `versionCode` naik otomatis, `backup_rules` lengkap, serta pemulihan otomatis indeks audio lokal (`filesDir/audio_chapters`).
+          - **Cinematic Audio Player (Media3 / ExoPlayer)** + **6 Kategori Musik Latar Bebas Royalti** dengan auto-ducking & kontrol layar kunci/Bluetooth.
+          - **AI Bible Assistant & AI Audio Studio** ditenagai Google Gemini via Firebase AI Logic + App Check.
 
-          ## Cara Instal APK di Android
-          1. Unduh berkas \`.apk\` pada bagian **Assets** di bawah.
-          2. Buka berkas APK di HP Android Anda dan izinkan *Install from unknown sources* jika diminta.
-          3. Jalankan **Gendev Audio Bible** dan mulai unduh kitab/pasal untuk diputar offline.
+          ## Cara Update APK Tanpa Menghapus Data Audio Lama
+          1. Untuk update menimpa langsung (*in-place update*) tanpa uninstall, pastikan 3 secret signing permanen (`ANDROID_KEYSTORE_BASE64`, `ANDROID_STORE_PASSWORD`, `ANDROID_KEY_PASSWORD`) sudah diatur di **GitHub Secrets** dan selalu instal berkas **Release APK**.
+          2. Unduh berkas **Release APK** atau **Debug APK** pada bagian **Assets** di bawah, lalu pasang langsung di atas versi sebelumnya.
           EOF
 
       - name: Publish GitHub Release with APK

@@ -64,8 +64,7 @@ import com.example.data.repository.SyncProgressState
 import com.example.domain.BibleBook
 import com.example.domain.BibleCatalog
 import com.example.domain.Testament
-import com.example.ui.components.BookChapterPickerSheet
-import com.example.ui.components.CinematicSectionHeader
+import com.example.ui.components.BookOnlyPickerSheet
 import com.example.ui.components.StatusPillBadge
 import com.example.ui.theme.EmeraldOnline
 import com.example.viewmodel.AudioBatchProgressState
@@ -100,26 +99,21 @@ fun OfflineLibraryScreen(
 ) {
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = Audio Offline, 1 = Teks SQLite
     var searchQuery by remember { mutableStateOf("") }
-    var showBookDownloadPicker by remember { mutableStateOf(false) }
     var showBookAudioPicker by remember { mutableStateOf(false) }
     var audioToDelete by remember { mutableStateOf<GeneratedAudioEntity?>(null) }
     var chapterToDelete by remember { mutableStateOf<SyncedChapterEntity?>(null) }
 
-    if (showBookDownloadPicker) {
-        BookChapterPickerSheet(
-            currentBook = BibleCatalog.books.first(),
-            currentChapter = 1,
-            onDismiss = { showBookDownloadPicker = false },
-            onSelect = { book, _ -> onDownloadBook(book) }
-        )
+    val downloadedCountByBook = remember(generatedAudioList) {
+        generatedAudioList
+            .groupBy { it.bookAbbr }
+            .mapValues { (_, list) -> list.map { it.chapter }.distinct().size }
     }
 
     if (showBookAudioPicker) {
-        BookChapterPickerSheet(
-            currentBook = BibleCatalog.books.first(),
-            currentChapter = 1,
+        BookOnlyPickerSheet(
+            downloadedCountByBook = downloadedCountByBook,
             onDismiss = { showBookAudioPicker = false },
-            onSelect = { book, _ -> onDownloadBookAudioBatch(book) }
+            onSelectBook = { book -> onDownloadBookAudioBatch(book) }
         )
     }
 
@@ -208,18 +202,24 @@ fun OfflineLibraryScreen(
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(
+                            modifier = Modifier.weight(1f),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Icon(Icons.Default.Storage, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
-                            Text("Status Penyimpanan Lokal", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = "Penyimpanan Lokal",
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                         StatusPillBadge(
-                            label = if (isOnline) "Siap Sinkron" else "Mode Offline",
+                            label = if (isOnline) "Online" else "Offline",
                             icon = Icons.Default.CloudDone,
                             containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
                             contentColor = if (isOnline) EmeraldOnline else MaterialTheme.colorScheme.secondary
@@ -288,7 +288,7 @@ fun OfflineLibraryScreen(
                         )
                     }
                     Text(
-                        text = "Unduh audio seluruh pasal dalam 1 kitab (mis. Kitab Kejadian 1–50 atau Yohanes 1–21) tanpa harus mengunduh seluruh Alkitab ataupun klik satu per satu.",
+                        text = "Cukup pilih 1 kitab (mis. Kejadian, Mazmur, Matius) — teks pasal otomatis disiapkan paralel & audio seluruh kitab diunduh cepat di latar belakang walau layar mati.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -325,7 +325,7 @@ fun OfflineLibraryScreen(
                             color = MaterialTheme.colorScheme.secondary
                         )
                         Text(
-                            text = "Selesai ${audioBatchProgress.completedChapters}/${audioBatchProgress.totalChapters} pasal (dilewati: ${audioBatchProgress.skippedExisting})",
+                            text = "Selesai ${audioBatchProgress.completedChapters}/${audioBatchProgress.totalChapters} pasal (dilewati: ${audioBatchProgress.skippedExisting}) • Berjalan di latar belakang",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -354,11 +354,39 @@ fun OfflineLibraryScreen(
                         ) {
                             Icon(Icons.Default.CloudDownload, contentDescription = null)
                             Spacer(Modifier.width(8.dp))
-                            Text("Pilih 1 Kitab untuk Unduh Audio Offline", fontWeight = FontWeight.Bold)
+                            Text("Pilih 1 Kitab untuk Unduh Audio (66 Kitab)", fontWeight = FontWeight.Bold)
                         }
 
                         Text(
-                            text = "Paket Audio Cerdas Kurasi Gemini AI (Sekali Ketuk):",
+                            text = "Unduh Cepat 1 Kitab Populer (Sekali Ketuk):",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        val quickBookAbbrs = listOf("Kej", "Mzm", "Mat", "Yoh", "Rom", "Why")
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(quickBookAbbrs) { abbr ->
+                                val book = BibleCatalog.findByAbbr(abbr)
+                                val done = downloadedCountByBook[abbr] ?: 0
+                                AssistChip(
+                                    onClick = { onDownloadBookAudioBatch(book) },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Default.CloudDownload,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                            tint = if (done >= book.chapters) EmeraldOnline else MaterialTheme.colorScheme.secondary
+                                        )
+                                    },
+                                    label = {
+                                        Text("${book.name} ($done/${book.chapters})")
+                                    },
+                                    modifier = Modifier.testTag("library_quick_book_$abbr")
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = "Paket Audio Cerdas Kurasi Gemini AI:",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.secondary
                         )
@@ -393,31 +421,54 @@ fun OfflineLibraryScreen(
             }
         }
 
-        // Sync Controls & Progress
+        // Compact Auto-Sync Bible Text Status Strip (unobtrusive — focus remains on per-book audio)
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f))
             ) {
                 Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        text = "Unduh Teks Alkitab (${translation.uppercase()}) ke SQLite",
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                    Text(
-                        text = "Otomatis melewati pasal yang sudah diunduh dan dapat dilanjutkan bila koneksi terputus.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Teks Alkitab (${translation.uppercase()}) — Otomatis",
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            Text(
+                                text = "Teks pasal otomatis tersimpan saat dibaca atau saat mengunduh audio kitab (tidak hilang saat update APK).",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (syncProgress.isRunning) {
+                            TextButton(onClick = onPauseSync) {
+                                Text("Jeda")
+                            }
+                        } else if (activeCheckpoint != null) {
+                            TextButton(onClick = onResumeSync) {
+                                Text("Lanjut")
+                            }
+                        } else if (syncedChapters.size < BibleCatalog.totalChapters && isOnline) {
+                            TextButton(
+                                onClick = onDownloadFullBible,
+                                modifier = Modifier.testTag("library_download_full_bible_button")
+                            ) {
+                                Text("Sync Semua")
+                            }
+                        }
+                    }
                     if (syncProgress.isRunning) {
                         Text(
-                            text = "Mengunduh ${syncProgress.currentBookName} ${syncProgress.currentChapter} (${syncProgress.completedChapters}/${syncProgress.totalChapters})...",
-                            style = MaterialTheme.typography.labelLarge,
+                            text = "Sinkronisasi teks ${syncProgress.currentBookName} ${syncProgress.currentChapter} (${syncProgress.completedChapters}/${syncProgress.totalChapters})...",
+                            style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.secondary
                         )
                         LinearProgressIndicator(
@@ -425,80 +476,9 @@ fun OfflineLibraryScreen(
                             modifier = Modifier.fillMaxWidth(),
                             color = MaterialTheme.colorScheme.secondary
                         )
-                        OutlinedButton(
-                            onClick = onPauseSync,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("library_pause_sync_button")
-                        ) {
-                            Icon(Icons.Default.Pause, contentDescription = null)
-                            Spacer(Modifier.width(6.dp))
-                            Text("Jeda Sinkronisasi")
-                        }
-                    } else {
-                        if (activeCheckpoint != null) {
-                            Button(
-                                onClick = onResumeSync,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.secondary,
-                                    contentColor = MaterialTheme.colorScheme.onSecondary
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .testTag("library_resume_checkpoint_button")
-                            ) {
-                                Icon(Icons.Default.CloudDownload, contentDescription = null)
-                                Spacer(Modifier.width(8.dp))
-                                Text("Lanjutkan ${activeCheckpoint.scopeLabel} (${activeCheckpoint.completedChapters}/${activeCheckpoint.totalChapters})")
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = { showBookDownloadPicker = true },
-                                enabled = isOnline,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .testTag("library_download_book_button")
-                            ) {
-                                Text("Unduh 1 Kitab", maxLines = 1)
-                            }
-                            OutlinedButton(
-                                onClick = { onDownloadTestament(Testament.NEW) },
-                                enabled = isOnline,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .testTag("library_download_nt_button")
-                            ) {
-                                Text("Perj. Baru", maxLines = 1)
-                            }
-                        }
-                        Button(
-                            onClick = onDownloadFullBible,
-                            enabled = isOnline,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("library_download_full_bible_button")
-                        ) {
-                            Icon(Icons.Default.CloudDownload, contentDescription = null)
-                            Spacer(Modifier.width(8.dp))
-                            Text("Sinkronkan Seluruh Alkitab (1.189 Pasal)")
-                        }
                     }
-
                     syncProgress.errorMessage?.let { err ->
                         Text(err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                    }
-                    syncProgress.completedMessage?.let { done ->
-                        Text(done, style = MaterialTheme.typography.bodySmall, color = EmeraldOnline)
                     }
                 }
             }

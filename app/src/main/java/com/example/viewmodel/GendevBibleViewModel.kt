@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.ai.GeminiBibleService
 import com.example.ai.NarrationDirectionSheet
 import com.example.audio.AudioPlayerState
+import com.example.audio.BookDownloadCoordinator
 import com.example.audio.ChapterSynthesisProgress
 import com.example.audio.CinematicAudioController
 import com.example.audio.CinematicMusicSynthesizer
@@ -17,6 +18,7 @@ import com.example.data.NetworkMonitor
 import com.example.data.local.AppDatabase
 import com.example.data.local.AppPreferences
 import com.example.data.local.BibleVerseEntity
+import com.example.data.local.BundledBibleSeedLoader
 import com.example.data.local.ChatMessageEntity
 import com.example.data.local.GeneratedAudioEntity
 import com.example.data.local.SyncCheckpointEntity
@@ -38,9 +40,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -189,14 +194,15 @@ class GendevBibleViewModel(application: Application) : AndroidViewModel(applicat
     private val _offlineSearchResults = MutableStateFlow<List<BibleVerseEntity>>(emptyList())
     val offlineSearchResults: StateFlow<List<BibleVerseEntity>> = _offlineSearchResults.asStateFlow()
 
-    private val _audioBatchProgress = MutableStateFlow(AudioBatchProgressState())
-    val audioBatchProgress: StateFlow<AudioBatchProgressState> = _audioBatchProgress.asStateFlow()
+    val audioBatchProgress: StateFlow<AudioBatchProgressState> = BookDownloadCoordinator.progress
 
-    private var audioBatchJob: Job? = null
     private var smartPrefetchJob: Job? = null
 
     private val _snackbarMessage = MutableStateFlow<String?>(null)
     val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
+
+    private val _sleepTimerExitEvent = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val sleepTimerExitEvent: SharedFlow<Unit> = _sleepTimerExitEvent.asSharedFlow()
 
     private val audioController = CinematicAudioController(
         context = application.applicationContext,
@@ -207,6 +213,15 @@ class GendevBibleViewModel(application: Application) : AndroidViewModel(applicat
         onSavePosition = { bookAbbr, chapter, verse, positionMs ->
             viewModelScope.launch {
                 preferences.saveLastPosition(bookAbbr, chapter, verse, positionMs)
+            }
+        },
+        onSleepTimerCompleted = { closeApp ->
+            postNotice(
+                if (closeApp) "Timer tidur selesai. Audio dihentikan dan aplikasi ditutup."
+                else "Timer tidur selesai. Pemutaran latar belakang dihentikan."
+            )
+            if (closeApp) {
+                _sleepTimerExitEvent.tryEmit(Unit)
             }
         }
     )
@@ -234,8 +249,64 @@ class GendevBibleViewModel(application: Application) : AndroidViewModel(applicat
             audioController.setRepeatMode(saved.repeatMode)
             audioController.setAutoAdvanceChapter(saved.autoAdvanceChapter)
 
+            reconcileOfflineAudioStorage()
+            val imported = BundledBibleSeedLoader.importIfPresent(application.applicationContext, database.bibleDao())
+            if (imported > 0) {
+                postNotice("$imported pasal Alkitab offline otomatis siap dibaca dari paket APK.")
+            }
             loadChapter(book, _selectedChapter.value, forceRefresh = false)
             refreshLocalTtsDiagnostics()
+        }
+    }
+
+    /**
+     * Safeguard across APK updates / backup restores:
+     * Scans `filesDir/audio_chapters` for any downloaded chapter `.wav` files whose Room index
+     * entry is missing, re-indexing them automatically so downloaded audio is never lost.
+     */
+    private fun reconcileOfflineAudioStorage() {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val audioDir = File(getApplication<Application>().filesDir, "audio_chapters")
+                val files = audioDir.listFiles { f -> f.isFile && f.extension.equals("wav", ignoreCase = true) }
+                    ?: return@launch
+                for (file in files) {
+                    if (file.length() <= 44L) continue
+                    val parsed = parseChapterAudioFileName(file.name) ?: continue
+                    val audioId = "${parsed.translation}:${parsed.bookAbbr}:${parsed.chapter}:${parsed.narratorId}"
+                    val existing = audioDao.getById(audioId)
+                    if (existing == null || existing.filePath != file.absolutePath) {
+                        val book = BibleCatalog.findByAbbr(parsed.bookAbbr)
+                        val narrator = NarratorProfile.fromId(parsed.narratorId)
+                        // Estimate PCM 22050Hz 16-bit mono duration if re-indexed after restore
+                        val estDurationMs = (((file.length() - 44L).coerceAtLeast(0L) * 1000L) / 44_100L)
+                            .coerceAtLeast(1_000L)
+                        audioDao.upsertAudio(
+                            GeneratedAudioEntity(
+                                id = audioId,
+                                translation = parsed.translation,
+                                bookAbbr = book.abbr,
+                                bookName = book.name,
+                                chapter = parsed.chapter,
+                                narratorId = narrator.id,
+                                narratorName = narrator.displayName,
+                                narrationStyle = existing?.narrationStyle ?: NarrationStyle.CINEMATIC.label,
+                                musicMood = existing?.musicMood ?: book.defaultMood.id,
+                                filePath = file.absolutePath,
+                                fileSizeBytes = file.length(),
+                                durationMs = existing?.durationMs ?: estDurationMs,
+                                verseTimestampsJson = existing?.verseTimestampsJson ?: "[]",
+                                aiDirectionNotes = existing?.aiDirectionNotes
+                                    ?: "Dipulihkan otomatis dari penyimpanan lokal setelah pembaruan APK.",
+                                aiMode = existing?.aiMode ?: AiOperationMode.LOCAL_AI.id,
+                                createdAt = existing?.createdAt ?: file.lastModified()
+                            )
+                        )
+                    }
+                }
+            }.onFailure { e ->
+                Log.w(TAG, "Offline audio reconciliation skipped: ${e.localizedMessage}")
+            }
         }
     }
 
@@ -619,7 +690,7 @@ class GendevBibleViewModel(application: Application) : AndroidViewModel(applicat
 
     private fun triggerSmartNextChapterPrefetch(currentBookAbbr: String, currentChapter: Int) {
         val nextPair = BibleCatalog.nextChapter(currentBookAbbr, currentChapter) ?: return
-        if (audioBatchJob?.isActive == true) return
+        if (audioBatchProgress.value.isRunning) return
         smartPrefetchJob?.cancel()
         smartPrefetchJob = viewModelScope.launch(Dispatchers.IO) {
             val s = settings.value
@@ -667,205 +738,93 @@ class GendevBibleViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     /**
-     * Batch-generates offline audio for every chapter of a chosen Book (e.g. Kejadian 1..50),
-     * skipping chapters that already exist locally so users never need to download one-by-one
-     * or download the entire Bible at once.
+     * Launches the Foreground `BookAudioDownloadService` (`dataSync`) to download all chapters of a chosen Book
+     * (e.g. Kejadian 1..50, Matius 1..28) rapidly in the background even when screen is off,
+     * automatically skipping chapters already saved offline and fetching any missing text in parallel.
      */
     fun startBookAudioBatchDownload(book: BibleBook) {
-        val chapters = (1..book.chapters).map { book to it }
-        startAudioBatch(
-            title = "Audio Kitab ${book.name} (${book.chapters} Pasal)",
-            chapters = chapters,
-            moodOverride = null
+        smartPrefetchJob?.cancel()
+        BookDownloadCoordinator.startBookDownload(
+            context = getApplication<Application>().applicationContext,
+            book = book,
+            tempo = _studioTempo.value,
+            pitch = _studioPitch.value,
+            pauseMs = _studioPauseMs.value
         )
+        postNotice("Mengunduh Audio Kitab ${book.name} (${book.chapters} pasal) di latar belakang...")
     }
 
     /**
      * Uses Gemini AI (Firebase AI Logic) to curate a thematic 3-4 chapter offline pack
-     * (e.g. Penciptaan, Penghiburan, Mujizat Yesus) and automatically builds all offline audio files.
+     * and launches the background Foreground Service to build all offline audio files.
      */
     fun startAiCuratedOfflinePack(topic: String) {
         viewModelScope.launch {
             if (!isOnline.value) {
-                _audioBatchProgress.value = AudioBatchProgressState(
-                    isRunning = false,
-                    errorMessage = "Kurasi paket cerdas Gemini AI memerlukan koneksi internet."
+                BookDownloadCoordinator.set(
+                    AudioBatchProgressState(
+                        isRunning = false,
+                        errorMessage = "Kurasi paket cerdas Gemini AI memerlukan koneksi internet."
+                    )
                 )
                 return@launch
             }
-            _audioBatchProgress.value = AudioBatchProgressState(
-                isRunning = true,
-                title = "Kurasi AI: $topic",
-                phaseLabel = "Gemini AI sedang memilih pasal terbaik untuk paket offline \"$topic\"..."
+            BookDownloadCoordinator.set(
+                AudioBatchProgressState(
+                    isRunning = true,
+                    title = "Kurasi AI: $topic",
+                    phaseLabel = "Gemini AI sedang memilih pasal terbaik untuk paket offline \"$topic\"..."
+                )
             )
             try {
                 val plan = geminiService.recommendOfflineAudioPack(topic)
                 val resolved = plan.chapters.mapNotNull { (abbr, ch) ->
                     val book = BibleCatalog.findByName(abbr) ?: return@mapNotNull null
-                    if (ch in 1..book.chapters) book to ch else null
+                    if (ch in 1..book.chapters) book.abbr to ch else null
                 }.distinct()
 
                 if (resolved.isEmpty()) {
-                    _audioBatchProgress.value = AudioBatchProgressState(
-                        isRunning = false,
-                        errorMessage = "Gemini tidak menemukan pasal valid untuk topik tersebut."
+                    BookDownloadCoordinator.set(
+                        AudioBatchProgressState(
+                            isRunning = false,
+                            errorMessage = "Gemini tidak menemukan pasal valid untuk topik tersebut."
+                        )
                     )
                     return@launch
                 }
 
-                postNotice("${plan.title}: ${resolved.joinToString(", ") { "${it.first.name} ${it.second}" }}")
-                startAudioBatch(
+                postNotice("${plan.title}: mulai mengunduh di latar belakang...")
+                BookDownloadCoordinator.startBatchDownload(
+                    context = getApplication<Application>().applicationContext,
                     title = plan.title,
                     chapters = resolved,
-                    moodOverride = plan.mood
+                    moodOverrideId = plan.mood.id,
+                    tempo = _studioTempo.value,
+                    pitch = _studioPitch.value,
+                    pauseMs = _studioPauseMs.value
                 )
             } catch (e: TimeoutCancellationException) {
-                _audioBatchProgress.value = AudioBatchProgressState(
-                    isRunning = false,
-                    errorMessage = "Kurasi AI habis waktu. Silakan coba lagi."
+                BookDownloadCoordinator.set(
+                    AudioBatchProgressState(
+                        isRunning = false,
+                        errorMessage = "Kurasi AI habis waktu. Silakan coba lagi."
+                    )
                 )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _audioBatchProgress.value = AudioBatchProgressState(
-                    isRunning = false,
-                    errorMessage = e.localizedMessage ?: "Gagal meminta rekomendasi paket audio Gemini AI."
+                BookDownloadCoordinator.set(
+                    AudioBatchProgressState(
+                        isRunning = false,
+                        errorMessage = e.localizedMessage ?: "Gagal meminta rekomendasi paket audio Gemini AI."
+                    )
                 )
             }
         }
     }
 
     fun cancelAudioBatchDownload() {
-        audioBatchJob?.cancel()
-        audioBatchJob = null
-        _audioBatchProgress.value = _audioBatchProgress.value.copy(
-            isRunning = false,
-            completedMessage = "Unduhan batch audio dijeda. Pasal yang sudah selesai tetap tersimpan offline."
-        )
-    }
-
-    private fun startAudioBatch(
-        title: String,
-        chapters: List<Pair<BibleBook, Int>>,
-        moodOverride: CinematicMood?
-    ) {
-        audioBatchJob?.cancel()
-        smartPrefetchJob?.cancel()
-        audioBatchJob = viewModelScope.launch(Dispatchers.IO) {
-            val s = settings.value
-            val total = chapters.size
-            var completed = 0
-            var skipped = 0
-
-            _audioBatchProgress.value = AudioBatchProgressState(
-                isRunning = true,
-                title = title,
-                totalChapters = total,
-                completedChapters = 0,
-                phaseLabel = "Menyiapkan antrean $total pasal..."
-            )
-
-            try {
-                for ((book, ch) in chapters) {
-                    val audioId = "${s.translation}:${book.abbr}:$ch:${s.narrator.id}"
-                    val existing = audioDao.getById(audioId)
-                    if (existing != null && File(existing.filePath).exists()) {
-                        skipped++
-                        completed++
-                        _audioBatchProgress.value = _audioBatchProgress.value.copy(
-                            currentBookName = book.name,
-                            currentChapter = ch,
-                            completedChapters = completed,
-                            skippedExisting = skipped,
-                            phaseLabel = "Melewati ${book.name} $ch (sudah tersedia offline)"
-                        )
-                        continue
-                    }
-
-                    _audioBatchProgress.value = _audioBatchProgress.value.copy(
-                        currentBookName = book.name,
-                        currentChapter = ch,
-                        completedChapters = completed,
-                        skippedExisting = skipped,
-                        phaseLabel = "Mengunduh teks ${book.name} $ch..."
-                    )
-
-                    val verses = ensureVersesForAudio(s.translation, book, ch, s.alkitabGraphQlUrl)
-                    if (verses.isEmpty()) {
-                        _audioBatchProgress.value = _audioBatchProgress.value.copy(
-                            isRunning = false,
-                            errorMessage = "Gagal mengambil teks ${book.name} $ch. Progres tersimpan ($completed/$total)."
-                        )
-                        return@launch
-                    }
-
-                    val chosenMood = moodOverride ?: book.defaultMood
-                    val synth = narrationEngine.generateChapterAudio(
-                        translation = s.translation,
-                        bookAbbr = book.abbr,
-                        chapter = ch,
-                        verses = verses,
-                        narrator = s.narrator,
-                        style = s.narrationStyle,
-                        tempo = _studioTempo.value,
-                        pitch = _studioPitch.value,
-                        interVersePauseMs = _studioPauseMs.value,
-                        onProgress = { p ->
-                            _audioBatchProgress.value = _audioBatchProgress.value.copy(
-                                phaseLabel = "${book.name} $ch — ${p.phaseLabel}"
-                            )
-                        }
-                    )
-
-                    if (synth.isFailure) {
-                        _audioBatchProgress.value = _audioBatchProgress.value.copy(
-                            isRunning = false,
-                            errorMessage = synth.exceptionOrNull()?.localizedMessage
-                                ?: "Gagal membuat audio ${book.name} $ch."
-                        )
-                        return@launch
-                    }
-
-                    val merged = synth.getOrThrow()
-                    audioDao.upsertAudio(
-                        GeneratedAudioEntity(
-                            id = audioId,
-                            translation = s.translation,
-                            bookAbbr = book.abbr,
-                            bookName = book.name,
-                            chapter = ch,
-                            narratorId = s.narrator.id,
-                            narratorName = s.narrator.displayName,
-                            narrationStyle = s.narrationStyle.label,
-                            musicMood = chosenMood.id,
-                            filePath = merged.outputFile.absolutePath,
-                            fileSizeBytes = merged.fileSizeBytes,
-                            durationMs = merged.totalDurationMs,
-                            verseTimestampsJson = WavAudioMerger.timestampsToJson(merged.timestamps),
-                            aiDirectionNotes = "Batch offline: $title",
-                            aiMode = s.aiMode.id,
-                            createdAt = System.currentTimeMillis()
-                        )
-                    )
-                    completed++
-                    _audioBatchProgress.value = _audioBatchProgress.value.copy(
-                        completedChapters = completed,
-                        skippedExisting = skipped
-                    )
-                }
-
-                _audioBatchProgress.value = _audioBatchProgress.value.copy(
-                    isRunning = false,
-                    completedChapters = completed,
-                    skippedExisting = skipped,
-                    errorMessage = null,
-                    completedMessage = "Selesai! $title ($completed pasal siap diputar offline)."
-                )
-                postNotice("Selesai mengunduh $title untuk pemutaran offline.")
-            } catch (e: CancellationException) {
-                throw e
-            }
-        }
+        BookDownloadCoordinator.cancelDownload(getApplication<Application>().applicationContext)
     }
 
     fun updateSmartOfflinePrefetch(enabled: Boolean) {
@@ -959,6 +918,34 @@ class GendevBibleViewModel(application: Application) : AndroidViewModel(applicat
     fun setAutoAdvanceChapter(enabled: Boolean) {
         audioController.setAutoAdvanceChapter(enabled)
         viewModelScope.launch { preferences.updateAutoAdvance(enabled) }
+    }
+
+    fun setSleepTimerMinutes(minutes: Int) {
+        audioController.setSleepTimerMinutes(minutes)
+        if (minutes > 0) {
+            postNotice("Timer tidur diatur $minutes menit (audio meredup halus sebelum mati).")
+        } else {
+            postNotice("Timer tidur dimatikan.")
+        }
+    }
+
+    fun setSleepTimerEndOfChapter() {
+        audioController.setSleepTimerEndOfChapter()
+        postNotice("Timer tidur aktif: berhenti otomatis di akhir pasal ini.")
+    }
+
+    fun extendSleepTimer(extraMinutes: Int = 5) {
+        audioController.extendSleepTimerMinutes(extraMinutes)
+        postNotice("Timer tidur ditambah +$extraMinutes menit.")
+    }
+
+    fun cancelSleepTimer() {
+        audioController.cancelSleepTimer()
+        postNotice("Timer tidur dibatalkan.")
+    }
+
+    fun setSleepTimerCloseAppOnEnd(enabled: Boolean) {
+        audioController.setSleepTimerCloseAppOnEnd(enabled)
     }
 
     fun deleteGeneratedAudio(audio: GeneratedAudioEntity) {
@@ -1106,7 +1093,28 @@ class GendevBibleViewModel(application: Application) : AndroidViewModel(applicat
         super.onCleared()
     }
 
+    data class ParsedAudioFile(
+        val translation: String,
+        val bookAbbr: String,
+        val chapter: Int,
+        val narratorId: String
+    )
+
     companion object {
+        fun parseChapterAudioFileName(fileName: String): ParsedAudioFile? {
+            if (!fileName.endsWith(".wav", ignoreCase = true)) return null
+            val base = fileName.dropLast(4)
+            // Expected format: <translation>_<bookAbbr>_<chapter>_<narratorId>
+            val parts = base.split("_")
+            if (parts.size < 4) return null
+            val translation = parts[0]
+            val bookAbbr = parts[1]
+            val chapter = parts[2].toIntOrNull() ?: return null
+            val narratorId = parts.drop(3).joinToString("_")
+            if (translation.isBlank() || bookAbbr.isBlank() || chapter <= 0 || narratorId.isBlank()) return null
+            return ParsedAudioFile(translation, bookAbbr, chapter, narratorId)
+        }
+
         fun formatFileSize(bytes: Long): String {
             return when {
                 bytes >= 1_048_576L -> String.format("%.2f MB", bytes / 1_048_576.0)

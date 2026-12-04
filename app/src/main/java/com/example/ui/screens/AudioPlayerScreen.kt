@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Mic
@@ -48,6 +49,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -58,10 +63,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.audio.AudioPlayerState
+import com.example.audio.SleepTimerMode
 import com.example.data.local.BibleVerseEntity
 import com.example.domain.CinematicMood
 import com.example.domain.RepeatMode
 import com.example.ui.components.AnimatedWaveformIndicator
+import com.example.ui.components.SleepTimerBottomSheet
 import com.example.ui.components.StatusPillBadge
 import com.example.ui.theme.EmeraldOnline
 import com.example.ui.theme.LoraScriptureFamily
@@ -85,8 +92,27 @@ fun AudioPlayerScreen(
     onSetAutoDucking: (Boolean) -> Unit,
     onSetMood: (CinematicMood) -> Unit,
     onSetSpeed: (Float) -> Unit,
+    onSetSleepTimerMinutes: (Int) -> Unit,
+    onSetSleepTimerEndOfChapter: () -> Unit,
+    onExtendSleepTimer: () -> Unit,
+    onCancelSleepTimer: () -> Unit,
+    onSetSleepTimerCloseApp: (Boolean) -> Unit,
     onOpenStudio: () -> Unit
 ) {
+    var showSleepTimerSheet by remember { mutableStateOf(false) }
+
+    if (showSleepTimerSheet) {
+        SleepTimerBottomSheet(
+            playerState = playerState,
+            onDismiss = { showSleepTimerSheet = false },
+            onSelectMinutes = onSetSleepTimerMinutes,
+            onSelectEndOfChapter = onSetSleepTimerEndOfChapter,
+            onExtendFiveMinutes = onExtendSleepTimer,
+            onCancelTimer = onCancelSleepTimer,
+            onToggleCloseAppOnEnd = onSetSleepTimerCloseApp
+        )
+    }
+
     val activeVerseEntity = verses.firstOrNull {
         it.type == "content" && it.verseNumber == playerState.activeVerseNumber
     }
@@ -391,6 +417,65 @@ fun AudioPlayerScreen(
                                 style = MaterialTheme.typography.labelLarge
                             )
                         }
+                    }
+                }
+            }
+
+            // Background Sleep Timer Bar
+            item {
+                val timerLabel = when (playerState.sleepTimerMode) {
+                    SleepTimerMode.COUNTDOWN ->
+                        "Timer Tidur: ${GendevBibleViewModel.formatDuration(playerState.sleepTimerRemainingMs)}" +
+                            if (playerState.sleepTimerCloseAppOnEnd) " • Tutup Apk" else ""
+                    SleepTimerMode.END_OF_CHAPTER ->
+                        "Timer Tidur: Akhir Pasal" + if (playerState.sleepTimerCloseAppOnEnd) " • Tutup Apk" else ""
+                    SleepTimerMode.OFF -> "Timer Tidur & Matikan Aplikasi Otomatis"
+                }
+                Surface(
+                    onClick = { showSleepTimerSheet = true },
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (playerState.isSleepTimerActive) {
+                        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.75f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant
+                    },
+                    border = BorderStroke(
+                        1.dp,
+                        if (playerState.isSleepTimerActive) MaterialTheme.colorScheme.secondary
+                        else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("player_sleep_timer_button")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Bedtime,
+                                contentDescription = "Timer tidur",
+                                tint = MaterialTheme.colorScheme.secondary
+                            )
+                            Text(
+                                text = timerLabel,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Text(
+                            text = if (playerState.isSleepTimerActive) "Atur" else "Aktifkan",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
                     }
                 }
             }

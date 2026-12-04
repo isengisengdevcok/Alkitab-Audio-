@@ -32,7 +32,8 @@ abstract class AppDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppDatabase::class.java,
                     "gendev_audio_bible.db"
-                ).fallbackToDestructiveMigration(dropAllTables = false)
+                )
+                    // Never drop tables on upgrade so downloaded offline audio & Bible text persist across APK updates.
                     .build()
                 INSTANCE = instance
                 instance
