@@ -10,14 +10,14 @@
 
 ## Ringkasan
 
-**Gendev Audio Bible — Cinematic Edition (v1.1.0)** adalah aplikasi Audio Alkitab berbahasa Indonesia bergaya sinematik untuk Android dengan tema **Luxury Dark Sanctuary** (Material Design 3 & Material You), 66 kitab (1.189 pasal) Alkitab *Terjemahan Baru (TB)* tertanam langsung di SQLite lokal, kartu **Ayat Acak Harian**, suara film ekspresif **Gemini AI Voice (`gemini-3.8-flash-tts`)** dengan pelafalan *"Allah"* yang jernih + cadangan TTS offline, 6 kategori musik pengiring orkestra **Studio V2 (32 kHz stereo)** dengan *auto-ducking*, pemutaran latar belakang Media3, serta integrasi **Google Gemini AI** melalui **Firebase AI Logic & App Check**.
+**Gendev Audio Bible — Cinematic Edition (v1.1.0)** adalah aplikasi Audio Alkitab berbahasa Indonesia bergaya sinematik untuk Android dengan tema **Luxury Dark Sanctuary** (Material Design 3 & Material You), 66 kitab (1.189 pasal) Alkitab *Terjemahan Baru (TB)* tertanam langsung di SQLite lokal, kartu **Ayat Acak Harian**, narator **TTS Lokal Indonesia Vokal Jernih** dengan pelafalan profesional, 6 kategori musik pengiring orkestra **Studio V3** dengan *auto-ducking*, pemutaran latar belakang Media3, serta asisten studi ayat **Google Gemini AI** melalui **Firebase AI Logic & App Check**.
 
 ---
 
 ## Tangkapan Layar & Fitur Utama
 
 <!-- AI-FEATURES-START -->
-<!-- Generated automatically by scripts/update_ai_showcase.py (Codebase Auto-Scan) on 2026-12-04 08:43 UTC -->
+<!-- Generated automatically by scripts/update_ai_showcase.py (Codebase Auto-Scan) on 2026-12-04 08:50 UTC -->
 
 ### Tangkapan Layar & Pratinjau Fitur APK
 
@@ -25,21 +25,21 @@
 | :---: | :---: | :---: |
 | <img src="docs/screenshots/01_beranda_home.jpg" width="240" alt="1. Beranda & Ayat Acak Harian" /> | <img src="docs/screenshots/02_alkitab_reader.jpg" width="240" alt="2. Pembaca Alkitab (66 Kitab TB)" /> | <img src="docs/screenshots/03_player_sleep_timer.jpg" width="240" alt="3. Audio Player & Timer Tidur" /> |
 
-| 4. Pustaka Offline & Unduh per Kitab | 5. AI Audio Studio (Film Voice & Musik V2) | 6. AI Bible Assistant (Gemini) |
+| 4. Pustaka Offline & Unduh per Kitab | 5. AI Audio Studio (TTS Lokal Jernih & Musik V3) | 6. AI Bible Assistant (Gemini) |
 | :---: | :---: | :---: |
-| <img src="docs/screenshots/04_offline_per_book.jpg" width="240" alt="4. Pustaka Offline & Unduh per Kitab" /> | <img src="docs/screenshots/05_ai_audio_studio.jpg" width="240" alt="5. AI Audio Studio (Film Voice & Musik V2)" /> | <img src="docs/screenshots/06_ai_assistant.jpg" width="240" alt="6. AI Bible Assistant (Gemini)" /> |
+| <img src="docs/screenshots/04_offline_per_book.jpg" width="240" alt="4. Pustaka Offline & Unduh per Kitab" /> | <img src="docs/screenshots/05_ai_audio_studio.jpg" width="240" alt="5. AI Audio Studio (TTS Lokal Jernih & Musik V3)" /> | <img src="docs/screenshots/06_ai_assistant.jpg" width="240" alt="6. AI Bible Assistant (Gemini)" /> |
 
 ### Fitur Utama Terkini (Codebase Auto-Scan)
 
 1. **Beranda Modern & Kartu Ayat Acak Harian (`DailyRandomVerseCard`)** — Menampilkan ayat harian otomatis dari 66 kitab SQLite lokal dengan tombol **Acak**, **Salin**, **Dengar Ayat**, dan **Baca Pasal** dalam tata letak kartu Bento yang rapi serta adaptif.
-2. **Suara Narator Film Gemini AI (`gemini-3.8-flash-tts`) + Pelafalan 'Allah' Jernih & Cadangan Offline** — Menyintesis narasi bergaya penceritaan film penuh perasaan untuk profil **Daniel (`Charon`)** & **Ruth (`Aoede`)** dengan artikulasi ejaan *'Allah'* Bahasa Indonesia yang tegas (`IndonesianPronunciationHelper`), serta fallback otomatis ke TTS Lokal `id-ID` saat offline.
-3. **Musik Latar Sinematik Studio V2 (32 kHz Stereo Ensemble + Auto-Ducking)** — 6 kategori orkestra bebas royalti (*Creation, Worship, Miracle, Passion, Victory, Peace*) dengan string ensemble hangat, piano/harp rubato, solo cello/flute, reverb aula sinema, dan peredupan suara otomatis saat narator berbicara.
+2. **Narator TTS Lokal Indonesia + Pelafalan Profesional & Mastering Vokal Jernih** — Menyintesis narasi 100% offline lewat Android `TextToSpeech` `id-ID` untuk profil **Daniel** & **Ruth** dengan normalisasi pelafalan ejaan *'Allah'*, *'Tuhan'*, serta jeda narasi alami (`IndonesianPronunciationHelper`) plus filter kejernihan vokal ~3 kHz (`WavAudioMerger`).
+3. **Musik Latar Sinematik Studio V3 (Stereo Ensemble + Mutex Anti-Error + Auto-Ducking)** — 6 kategori orkestra bebas royalti (*Creation, Worship, Miracle, Passion, Victory, Peace*) dengan validasi header WAV ketat, pemulihan error `ExoPlayer`, reverb aula sinema, serta peredupan otomatis saat narator berbicara.
 4. **Unduh Audio Offline 1 Ketuk per Kitab di Latar Belakang (`BookAudioDownloadService`)** — Cukup pilih 1 kitab (mis. Kejadian, Mazmur, Matius, Yohanes) via Android Foreground Service (`dataSync`) + `WakeLock`, prefetch teks 4x paralel, serta 3x auto-retry.
 5. **66 Kitab Alkitab (1.189 Pasal) Tertanam Otomatis di APK (`bible_seed.json.gz`)** — Seluruh teks Alkitab Terjemahan Baru (TB) langsung tersedia offline di SQLite sejak pertama dibuka; pengguna cukup mengunduh **Audio Offline per Kitab**.
 6. **Timer Tidur Latar Belakang, Pemutaran Media3 & Update APK Aman** — Timer 5–60 menit / *Akhir Pasal* dengan *fade-out* 5 detik dan tutup aplikasi otomatis (`SleepTimerMode`), kontrol layar kunci Media3, serta `reconcileOfflineAudioStorage` agar audio tidak hilang saat update menimpa APK.
 7. **AI Bible Assistant & Material Design 3 (7 Layar Utama)** — Studi konteks ayat bersama Gemini AI (terpisah dari teks Alkitab resmi) di `AiAssistantScreen, AiAudioStudioScreen, AudioPlayerScreen, BibleReaderScreen, HomeScreen, OfflineLibraryScreen, SettingsScreen` dengan tema *Luxury Dark Sanctuary*, *Light Parchment*, dan *Material You*.
 
-_Terakhir disinkronkan otomatis: **2026-12-04 08:43 UTC** • Lihat detail arsitektur di [`docs/FEATURES_SHOWCASE.md`](docs/FEATURES_SHOWCASE.md)._
+_Terakhir disinkronkan otomatis: **2026-12-04 08:50 UTC** • Lihat detail arsitektur di [`docs/FEATURES_SHOWCASE.md`](docs/FEATURES_SHOWCASE.md)._
 <!-- AI-FEATURES-END -->
 
 ---
@@ -48,7 +48,7 @@ _Terakhir disinkronkan otomatis: **2026-12-04 08:43 UTC** • Lihat detail arsit
 
 - **Native Android (Kotlin + Jetpack Compose) vs Tauri v2:** Lingkungan build AI Studio Android menargetkan toolchain Native Android Gradle (`Kotlin`, `Jetpack Compose`, `Room SQLite`, `Media3 ExoPlayer`, `Firebase AI Logic`). Seluruh fitur inti diimplementasikan penuh secara Native Android agar cepat, stabil di latar belakang, dan langsung dapat di-build menjadi APK.
 - **Teks Alkitab Offline Tertanam di APK:** Seluruh 66 kitab (1.189 pasal, 31.084 ayat) *Terjemahan Baru (TB)* tertanam langsung sebagai paket terkompresi di `app/src/main/assets/bible_seed.json.gz` (diimpor otomatis ke SQLite pada peluncuran pertama atas izin pemilik proyek dengan atribusi © **Lembaga Alkitab Indonesia 1974** / SABDA). Pengguna dapat membaca & mencari seluruh Alkitab secara offline seketika, dan hanya perlu mengunduh **Audio per Kitab** sesuai kebutuhan.
-- **Suara Narator Film Gemini AI + Cadangan TTS Offline:** Saat online dalam Mode Google AI, narasi Alkitab disintesis menggunakan **Gemini AI Voice (`gemini-3.8-flash-tts` / failover `gemini-3.8-flash-lite-tts`)** dengan suara sinematik **Daniel (`Charon`)** & **Ruth (`Aoede`)**, arahan `SpeechMetadata` penuh perasaan, serta artikulasi ejaan **"Allah"** Bahasa Indonesia yang jernih dan takzim. Jika offline atau kuota habis, aplikasi otomatis beralih ke **TTS Lokal Indonesia (`id-ID`)** di perangkat. Musik latar V2 kini menggunakan ensemble string hangat, piano/harp ekspresif, solo cello/flute, serta reverb aula sinema (*32 kHz stereo*).
+- **Narator TTS Lokal Indonesia (Vokal Jernih) + Musik Latar Studio V3:** Sintesis suara dikembalikan penuh ke mesin **TTS Lokal Android (`id-ID`)** yang cepat dan stabil offline untuk profil **Daniel** & **Ruth**, diperkaya normalisasi pelafalan profesional (*Allah*, *Tuhan*, jeda tanda baca alami) di `IndonesianPronunciationHelper` serta filter kejernihan vokal ~3 kHz di `WavAudioMerger`. Musik latar **Studio V3** menghadirkan ensemble string hangat, piano/harp, solo cello/flute, penguncian `Mutex`, serta pemulihan otomatis apabila ada berkas cache audio yang rusak.
 
 ---
 
@@ -80,8 +80,8 @@ Agar pembaruan APK berikutnya menimpa instalasi lama secara langsung (*in-place 
 - **Unduh APK Siap Pasang:** Tersedia otomatis pada halaman **GitHub Releases** (`Gendev-Audio-Bible-*-release.apk` & `Gendev-Audio-Bible-*-debug.apk`) yang dibangun oleh `.github/workflows/android-release.yml`.
 - **Pembaruan v1.1.0 (2026-12-04):**
   - **UI Modern & Ayat Acak Harian:** Tata letak Bento modern di Beranda lengkap dengan kartu **Ayat Acak Harian** (*Acak*, *Salin*, *Dengar Ayat*, *Baca Pasal*), kotak metrik penyimpanan seimbang di Pustaka Offline, dan penyempurnaan adaptif layar lebar.
-  - **Suara Narator Film Gemini AI + Pelafalan "Allah" Jernih:** Integrasi `gemini-3.8-flash-tts` (`Charon` untuk Daniel & `Aoede` untuk Ruth) dengan arahan penghayatan penceritaan film dan cadangan otomatis TTS offline `id-ID`.
-  - **Musik Latar Sinematik Studio V2:** Sintesis stereo 32 kHz dengan string ensemble hangat, piano/harp ekspresif, solo cello/flute, reverb aula sinema, dan *auto-ducking*.
+  - **Narator TTS Lokal Indonesia + Mastering Vokal Jernih:** Kembali memakai Android TTS lokal `id-ID` yang responsif 100% offline dengan pelafalan profesional (*Allah*, *Tuhan*, jeda alami) dan filter kejernihan vokal ~3 kHz.
+  - **Perbaikan Musik Latar Studio V3:** Menghilangkan kondisi *race condition* penulisan berkas, menambah validasi RIFF/WAVE ketat, membersihkan cache V1/V2 yang bermasalah otomatis, serta pemulihan error `ExoPlayer`.
   - **66 Kitab Alkitab Tertanam di APK:** Seluruh 1.189 pasal TB otomatis masuk ke Room SQLite tanpa perlu unduh teks manual.
 - Lihat riwayat lengkap perubahan pada [`CHANGELOG.md`](CHANGELOG.md).
 

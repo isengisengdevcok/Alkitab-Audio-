@@ -176,13 +176,15 @@ class GendevBibleUnitTest {
 
     @Test
     fun pronunciationHelperNormalizesDivineNamesWithoutChangingWords() {
-        val verbatim = "Pada mulanya ALLAH menciptakan langit dan bumi; TUHAN ALLAH berfirman: \"Jadilah terang.\""
+        val verbatim = "Pada mulanya ALLAH menciptakan langit dan bumi; TUHAN ALLAH berfirman: \"Jadilah terang… HALELUYA!\""
         val spoken = com.example.audio.IndonesianPronunciationHelper.prepareSpokenScripture(verbatim)
 
         assertTrue(spoken.contains("Allah menciptakan"))
         assertTrue(spoken.contains("Tuhan Allah berfirman"))
+        assertTrue(spoken.contains("Haleluya!"))
         assertTrue(!spoken.contains("ALLAH"))
         assertTrue(!spoken.contains("TUHAN"))
+        assertTrue(!spoken.contains("HALELUYA"))
 
         val styleMale = com.example.audio.IndonesianPronunciationHelper.buildCinematicSpeechStyle(
             narrator = com.example.domain.NarratorProfile.MALE_DANIEL,
@@ -231,22 +233,42 @@ class GendevBibleUnitTest {
     }
 
     @Test
-    fun studioV2MusicSynthesizerProducesNonSilentBalancedStereoForAllMoods() {
-        val moods = com.example.domain.CinematicMood.entries.filter { it != com.example.domain.CinematicMood.NONE }
-        for (mood in moods) {
-            val (left, right) = com.example.audio.CinematicMusicSynthesizer.renderMoodSamples(
-                mood = mood,
-                sampleRate = 16000,
-                durationSec = 4
-            )
-            assertEquals(64000, left.size)
-            assertEquals(64000, right.size)
-            val maxAbs = maxOf(
-                left.maxOf { kotlin.math.abs(it) },
-                right.maxOf { kotlin.math.abs(it) }
-            )
-            assertTrue("Mood ${mood.id} should produce audible non-silent signal", maxAbs > 0.1f)
-            assertTrue("Mood ${mood.id} should never clip above 0.98", maxAbs <= 0.98f)
+    fun studioV3MusicSynthesizerProducesValidStereoWavAndRejectsCorruptFiles() {
+        val tmpDir = Files.createTempDirectory("gendev_music_v3_test").toFile()
+        try {
+            val moods = com.example.domain.CinematicMood.entries.filter { it != com.example.domain.CinematicMood.NONE }
+            val sr = 16000
+            val durSec = 4
+            val expectedBytes = 44L + sr.toLong() * durSec.toLong() * 4L
+
+            for (mood in moods) {
+                val (left, right) = com.example.audio.CinematicMusicSynthesizer.renderMoodSamples(
+                    mood = mood,
+                    sampleRate = sr,
+                    durationSec = durSec
+                )
+                assertEquals(sr * durSec, left.size)
+                assertEquals(sr * durSec, right.size)
+                val maxAbs = maxOf(
+                    left.maxOf { kotlin.math.abs(it) },
+                    right.maxOf { kotlin.math.abs(it) }
+                )
+                assertTrue("Mood ${mood.id} should produce audible non-silent signal", maxAbs > 0.1f)
+                assertTrue("Mood ${mood.id} should never clip above 0.98", maxAbs <= 0.98f)
+
+                val wavFile = File(tmpDir, "score_v3_${mood.id}.wav")
+                com.example.audio.CinematicMusicSynthesizer.writeStereoWav16(wavFile, left, right, sr)
+                assertTrue(
+                    "Written WAV for ${mood.id} must pass strict RIFF/WAVE size check",
+                    com.example.audio.CinematicMusicSynthesizer.isValidScoreWav(wavFile, expectedBytes)
+                )
+            }
+
+            // Verify truncated/corrupt files are rejected rather than crashing ExoPlayer
+            val corruptFile = File(tmpDir, "corrupt.wav").apply { writeBytes(ByteArray(128)) }
+            assertTrue(!com.example.audio.CinematicMusicSynthesizer.isValidScoreWav(corruptFile, expectedBytes))
+        } finally {
+            tmpDir.deleteRecursively()
         }
     }
 

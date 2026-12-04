@@ -5,9 +5,9 @@ import com.example.domain.NarrationStyle
 import com.example.domain.NarratorProfile
 
 /**
- * Prepares Indonesian Scripture strings ONLY for speech synthesis (never altering
- * stored SQLite or displayed UI text) and builds out-of-band cinematic storytelling
- * voice directions for Gemini AI TTS.
+ * Prepares Indonesian Scripture strings strictly for speech synthesis (never altering
+ * stored SQLite or displayed UI text) so local Indonesian Android TTS pronounces
+ * divine titles, quotations, and dramatic breathing pauses cleanly and professionally.
  */
 object IndonesianPronunciationHelper {
 
@@ -16,45 +16,63 @@ object IndonesianPronunciationHelper {
     private val ALL_CAPS_YAHWEH = Regex("\\bYAHWEH\\b")
     private val ALL_CAPS_ELOHIM = Regex("\\bELOHIM\\b")
     private val ALL_CAPS_ADONAI = Regex("\\bADONAI\\b")
+    private val ALL_CAPS_HALELUYA = Regex("\\bHALELUYA\\b")
+    private val ALL_CAPS_AMIN = Regex("\\bAMIN\\b")
+    private val ALL_CAPS_HOSANA = Regex("\\bHOSANA\\b")
+    private val ALL_CAPS_SELA = Regex("\\bSELA\\b")
+    private val ELLIPSIS_REGEX = Regex("\\.{3,}|…")
+    private val REPEATED_COMMA_REGEX = Regex("[,\\s]*,[\\s,]*")
     private val MULTI_SPACE = Regex("\\s{2,}")
 
     /**
      * Normalizes ALL-CAPS divine titles and typographic punctuation strictly for
-     * audio synthesis so neither Gemini TTS nor offline Android TTS spells letters
-     * (`T-U-H-A-N` / `A-L-L-A-H`) or mispronounces "Allah" / dashes.
+     * local audio synthesis so Android TTS never spells letters (`T-U-H-A-N` / `A-L-L-A-H`),
+     * speaks "Allah" and "Tuhan" with clear vowel/consonant boundaries, and inserts natural
+     * storytelling breathing pauses at colons, dashes, semicolons, and ellipses.
      *
-     * Every word in the Scripture text remains 100% verbatim in Indonesian.
+     * Every Scripture word remains 100% verbatim in Indonesian.
      */
     fun prepareSpokenScripture(verbatimText: String): String {
         val trimmed = verbatimText.trim()
         if (trimmed.isEmpty()) return ""
 
         return trimmed
-            // Convert ALL-CAPS divine names to Title Case for natural Indonesian vocalization
+            // Convert ALL-CAPS sacred titles & liturgical words to natural Title Case
             .replace(ALL_CAPS_ALLAH, "Allah")
             .replace(ALL_CAPS_TUHAN, "Tuhan")
             .replace(ALL_CAPS_YAHWEH, "Yahweh")
             .replace(ALL_CAPS_ELOHIM, "Elohim")
             .replace(ALL_CAPS_ADONAI, "Adonai")
-            // Clean smart quotes & dashes into natural breathing boundaries
-            .replace('“', '"')
-            .replace('”', '"')
+            .replace(ALL_CAPS_HALELUYA, "Haleluya")
+            .replace(ALL_CAPS_AMIN, "Amin")
+            .replace(ALL_CAPS_HOSANA, "Hosana")
+            .replace(ALL_CAPS_SELA, "Sela")
+            // Clean typographic quotes so TTS flows smoothly into direct speech
+            .replace('“', ' ')
+            .replace('”', ' ')
+            .replace('"', ' ')
             .replace('‘', '\'')
             .replace('’', '\'')
+            // Natural dramatic breathing pauses for storytelling cadence
+            .replace(ELLIPSIS_REGEX, ", ")
             .replace("—", ", ")
             .replace("–", ", ")
-            // Gentle pause after colons introducing direct speech ("firman Allah: ...")
-            .replace(": \"", ", \"")
+            .replace(" -- ", ", ")
+            .replace(": \"", ", ")
             .replace(": ", ", ")
             .replace("; ", ", ")
+            // Tidy redundant commas & spaces around punctuation
+            .replace(REPEATED_COMMA_REGEX, ", ")
+            .replace(" .", ".")
+            .replace(" ?", "?")
+            .replace(" !", "!")
             .replace(MULTI_SPACE, " ")
             .trim()
     }
 
     /**
-     * Produces rich out-of-band `SpeechMetadata(style = ...)` directing Gemini AI Voice
-     * to read Scripture like an expressive, heartfelt Indonesian cinema documentary narrator
-     * with crystal-clear Indonesian articulation of "Allah".
+     * Produces structured cinematic storytelling direction cues used by AI director notes
+     * and narration metadata.
      */
     fun buildCinematicSpeechStyle(
         narrator: NarratorProfile,

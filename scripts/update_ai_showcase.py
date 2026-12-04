@@ -78,10 +78,10 @@ def collect_codebase_inventory() -> dict[str, Any]:
         and "reconcileOfflineAudioStorage" in (SRC_ROOT / "viewmodel" / "GendevBibleViewModel.kt").read_text(encoding="utf-8"),
         "has_daily_random_verse": (SRC_ROOT / "ui" / "screens" / "HomeScreen.kt").exists()
         and "DailyRandomVerseCard" in (SRC_ROOT / "ui" / "screens" / "HomeScreen.kt").read_text(encoding="utf-8"),
-        "has_gemini_film_voice": (SRC_ROOT / "audio" / "GeminiVoiceAudioEngine.kt").exists()
+        "has_local_clear_tts": (SRC_ROOT / "audio" / "IndonesianNarrationEngine.kt").exists()
         and (SRC_ROOT / "audio" / "IndonesianPronunciationHelper.kt").exists(),
-        "has_studio_v2_music": (SRC_ROOT / "audio" / "CinematicMusicSynthesizer.kt").exists()
-        and "score_v2_" in (SRC_ROOT / "audio" / "CinematicMusicSynthesizer.kt").read_text(encoding="utf-8"),
+        "has_studio_v3_music": (SRC_ROOT / "audio" / "CinematicMusicSynthesizer.kt").exists()
+        and "score_v3_" in (SRC_ROOT / "audio" / "CinematicMusicSynthesizer.kt").read_text(encoding="utf-8"),
     }
 
     return {
@@ -104,7 +104,7 @@ def call_gemini_text(api_key: str, inventory: dict[str, Any]) -> str | None:
         "Berdasarkan inventaris kode asli berikut (JANGAN mengarang fitur yang tidak ada di inventaris), "
         "buat ringkasan Markdown singkat berbahasa Indonesia yang rapi, akurat, dan menarik untuk README GitHub:\n"
         "- Gunakan maksimal 7 poin fitur utama dengan emoji minimal & profesional.\n"
-        "- Soroti secara khusus fitur terbaru: Kartu Ayat Acak Harian di Beranda (Acak, Salin, Baca, Dengar), Suara Film Gemini AI (`gemini-3.8-flash-tts`) penuh penghayatan dengan artikulasi 'Allah' jernih + cadangan TTS offline, Musik Latar Sinematik Studio V2 (32kHz stereo ensemble & auto-ducking), Unduh Audio Offline 1 Ketuk per Kitab di latar belakang, Timer Tidur latar belakang, dan update APK aman tanpa menghapus audio lama.\n"
+        "- Soroti secara khusus fitur terbaru: Kartu Ayat Acak Harian di Beranda (Acak, Salin, Baca, Dengar), Narator TTS Lokal Indonesia dengan pelafalan profesional & mastering vokal jernih, Musik Latar Sinematik Studio V3 (22.05kHz stereo ensemble anti-error & auto-ducking), Unduh Audio Offline 1 Ketuk per Kitab di latar belakang, Timer Tidur latar belakang, dan update APK aman tanpa menghapus audio lama.\n"
         "- Jangan sertakan blok kode markdown wrapper ```markdown.\n\n"
         f"INVENTARIS KODE:\n{json.dumps(inventory, indent=2, ensure_ascii=False)}"
     )
@@ -175,13 +175,13 @@ def build_deterministic_feature_summary(inventory: dict[str, Any]) -> str:
         "Menampilkan ayat harian otomatis dari 66 kitab SQLite lokal dengan tombol **Acak**, **Salin**, **Dengar Ayat**, dan **Baca Pasal** dalam tata letak kartu Bento yang rapi serta adaptif."
         if signals.get("has_daily_random_verse")
         else "1. **Beranda Sinematik & Akses Cepat** — Navigasi cepat menuju Pembaca Alkitab, Studio Audio, Asisten AI, dan Pustaka Offline.",
-        "2. **Suara Narator Film Gemini AI (`gemini-3.8-flash-tts`) + Pelafalan 'Allah' Jernih & Cadangan Offline** — "
-        "Menyintesis narasi bergaya penceritaan film penuh perasaan untuk profil **Daniel (`Charon`)** & **Ruth (`Aoede`)** dengan artikulasi ejaan *'Allah'* Bahasa Indonesia yang tegas (`IndonesianPronunciationHelper`), serta fallback otomatis ke TTS Lokal `id-ID` saat offline."
-        if signals.get("has_gemini_film_voice")
+        "2. **Narator TTS Lokal Indonesia + Pelafalan Profesional & Mastering Vokal Jernih** — "
+        "Menyintesis narasi 100% offline lewat Android `TextToSpeech` `id-ID` untuk profil **Daniel** & **Ruth** dengan normalisasi pelafalan ejaan *'Allah'*, *'Tuhan'*, serta jeda narasi alami (`IndonesianPronunciationHelper`) plus filter kejernihan vokal ~3 kHz (`WavAudioMerger`)."
+        if signals.get("has_local_clear_tts")
         else "2. **AI Audio Studio Narasi Indonesia** — Narasi per ayat dengan 2 profil suara Indonesia.",
-        "3. **Musik Latar Sinematik Studio V2 (32 kHz Stereo Ensemble + Auto-Ducking)** — "
-        "6 kategori orkestra bebas royalti (*Creation, Worship, Miracle, Passion, Victory, Peace*) dengan string ensemble hangat, piano/harp rubato, solo cello/flute, reverb aula sinema, dan peredupan suara otomatis saat narator berbicara."
-        if signals.get("has_studio_v2_music")
+        "3. **Musik Latar Sinematik Studio V3 (Stereo Ensemble + Mutex Anti-Error + Auto-Ducking)** — "
+        "6 kategori orkestra bebas royalti (*Creation, Worship, Miracle, Passion, Victory, Peace*) dengan validasi header WAV ketat, pemulihan error `ExoPlayer`, reverb aula sinema, serta peredupan otomatis saat narator berbicara."
+        if signals.get("has_studio_v3_music")
         else "3. **6 Kategori Musik Latar Sinematik Bebas Royalti + Auto-Ducking** — Musik pengiring orkestra dengan volume independen.",
         "4. **Unduh Audio Offline 1 Ketuk per Kitab di Latar Belakang (`BookAudioDownloadService`)** — "
         "Cukup pilih 1 kitab (mis. Kejadian, Mazmur, Matius, Yohanes) via Android Foreground Service (`dataSync`) + `WakeLock`, prefetch teks 4x paralel, serta 3x auto-retry."
@@ -208,7 +208,7 @@ def build_showcase_markdown(inventory: dict[str, Any], feature_summary: str, mod
         "02_alkitab_reader.jpg": "2. Pembaca Alkitab (66 Kitab TB)",
         "03_player_sleep_timer.jpg": "3. Audio Player & Timer Tidur",
         "04_offline_per_book.jpg": "4. Pustaka Offline & Unduh per Kitab",
-        "05_ai_audio_studio.jpg": "5. AI Audio Studio (Film Voice & Musik V2)",
+        "05_ai_audio_studio.jpg": "5. AI Audio Studio (TTS Lokal Jernih & Musik V3)",
         "06_ai_assistant.jpg": "6. AI Bible Assistant (Gemini)",
     }
     gallery_cells = []

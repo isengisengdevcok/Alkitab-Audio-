@@ -10,6 +10,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
@@ -19,6 +20,7 @@ import com.example.data.local.GeneratedAudioEntity
 import com.example.data.local.VerseTimestamp
 import com.example.domain.CinematicMood
 import com.example.domain.RepeatMode
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -76,15 +78,20 @@ data class AudioPlayerState(
         get() = sleepTimerMode != SleepTimerMode.OFF
 }
 
+private data class PendingChapterLoad(
+    val mediaItem: MediaItem,
+    val initialPosMs: Long,
+    val autoPlay: Boolean
+)
+
 /**
  * Coordinates dual-track cinematic playback:
  * 1. Primary Narration Track -> Media3 `MediaController` connected to `BiblePlaybackService`
  *    (full background, lock-screen, notification, Bluetooth/headset support).
  * 2. Background Cinematic Score Track -> Dedicated seamless-looping `ExoPlayer` with:
- *    - Independent volume sliders
- *    - Automatic real-time ducking when narrator is speaking vs inter-verse pause swells
- *    - Smooth fade-in and fade-out transitions
- *    - Complete music mute support
+ *    - Serialized `prepareMusicJob` (prevents parallel file-write races)
+ *    - PlaybackException auto-recovery & cache invalidation
+ *    - Independent volume sliders, real-time auto-ducking & smooth fades
  */
 class CinematicAudioController(
     private val context: Context,
@@ -98,10 +105,14 @@ class CinematicAudioController(
     private var musicPlayer: ExoPlayer? = null
     private var tickerJob: Job? = null
     private var fadeJob: Job? = null
+    private var prepareMusicJob: Job? = null
     private var sleepTimerJob: Job? = null
     private var sleepTimerDeadlineElapsedMs: Long = 0L
     private var currentMusicGain = 0f
     private var loadedMood: CinematicMood? = null
+    private var preparingMood: CinematicMood? = null
+    private var pendingMusicAutoStart = false
+    private var pendingChapterLoad: PendingChapterLoad? = null
 
     private val _state = MutableStateFlow(AudioPlayerState())
     val state: StateFlow<AudioPlayerState> = _state.asStateFlow()
@@ -122,6 +133,10 @@ class CinematicAudioController(
                     controller.addListener(narrationListener)
                     applyNarrationSettings(controller)
                     startPositionTicker()
+                    pendingChapterLoad?.let { pending ->
+                        pendingChapterLoad = null
+                        applyChapterToController(controller, pending)
+                    }
                 }.onFailure { e ->
                     Log.e(TAG, "Failed to bind MediaController to BiblePlaybackService", e)
                 }
@@ -143,7 +158,32 @@ class CinematicAudioController(
             .build().apply {
                 repeatMode = Player.REPEAT_MODE_ONE
                 volume = 0f
+                addListener(musicPlayerListener)
             }
+    }
+
+    private val musicPlayerListener = object : Player.Listener {
+        override fun onPlayerError(error: PlaybackException) {
+            Log.e(TAG, "Background music playback error: ${error.errorCodeName}", error)
+            val failingMood = loadedMood ?: _state.value.mood
+            loadedMood = null
+            preparingMood = null
+            pendingMusicAutoStart = false
+            currentMusicGain = 0f
+            fadeJob?.cancel()
+            musicSynthesizer.invalidateScoreFile(failingMood)
+            runCatching {
+                musicPlayer?.stop()
+                musicPlayer?.clearMediaItems()
+            }
+            _state.value = _state.value.copy(
+                statusMessage = "Musik latar sedang disiapkan ulang otomatis..."
+            )
+            val currentMood = _state.value.mood
+            if (currentMood != CinematicMood.NONE && !_state.value.musicMuted && _state.value.isPlaying) {
+                prepareMusicTrack(currentMood, startImmediately = true)
+            }
+        }
     }
 
     private val narrationListener = object : Player.Listener {
@@ -190,6 +230,18 @@ class CinematicAudioController(
         controller.playbackParameters = PlaybackParameters(s.playbackSpeed.coerceIn(0.6f, 1.8f))
     }
 
+    private fun applyChapterToController(controller: MediaController, payload: PendingChapterLoad) {
+        applyNarrationSettings(controller)
+        controller.setMediaItem(payload.mediaItem)
+        controller.prepare()
+        if (payload.initialPosMs > 0L) {
+            controller.seekTo(payload.initialPosMs)
+        }
+        if (payload.autoPlay) {
+            controller.play()
+        }
+    }
+
     fun loadAndPlayChapter(
         audio: GeneratedAudioEntity,
         mood: CinematicMood,
@@ -234,16 +286,13 @@ class CinematicAudioController(
             )
             .build()
 
-        mediaController?.let { controller ->
-            applyNarrationSettings(controller)
-            controller.setMediaItem(mediaItem)
-            controller.prepare()
-            if (initialPosMs > 0L) {
-                controller.seekTo(initialPosMs)
-            }
-            if (autoPlay) {
-                controller.play()
-            }
+        val payload = PendingChapterLoad(mediaItem, initialPosMs, autoPlay)
+        val controller = mediaController
+        if (controller != null) {
+            pendingChapterLoad = null
+            applyChapterToController(controller, payload)
+        } else {
+            pendingChapterLoad = payload
         }
 
         prepareMusicTrack(mood, startImmediately = autoPlay)
@@ -310,6 +359,7 @@ class CinematicAudioController(
     fun setMusicMuted(muted: Boolean) {
         _state.value = _state.value.copy(musicMuted = muted)
         if (muted) {
+            pendingMusicAutoStart = false
             fadeOutAndPauseMusic()
         } else if (_state.value.isPlaying) {
             startOrResumeMusicWithFadeIn()
@@ -439,6 +489,7 @@ class CinematicAudioController(
 
         // Stop playback & foreground service notification cleanly
         fadeJob?.cancel()
+        pendingMusicAutoStart = false
         musicPlayer?.apply {
             volume = 0f
             pause()
@@ -467,30 +518,75 @@ class CinematicAudioController(
 
     private fun prepareMusicTrack(mood: CinematicMood, startImmediately: Boolean) {
         if (mood == CinematicMood.NONE) {
+            prepareMusicJob?.cancel()
+            preparingMood = null
+            pendingMusicAutoStart = false
             loadedMood = mood
             fadeOutAndPauseMusic()
             return
         }
-        scope.launch {
-            if (loadedMood != mood) {
+
+        if (loadedMood == mood && musicPlayer?.mediaItemCount ?: 0 > 0) {
+            if (startImmediately && !_state.value.musicMuted) {
+                startOrResumeMusicWithFadeIn()
+            }
+            return
+        }
+
+        if (preparingMood == mood && prepareMusicJob?.isActive == true) {
+            if (startImmediately) pendingMusicAutoStart = true
+            return
+        }
+
+        prepareMusicJob?.cancel()
+        preparingMood = mood
+        pendingMusicAutoStart = startImmediately
+
+        prepareMusicJob = scope.launch {
+            try {
                 // Smooth transition out of previous mood
                 if (musicPlayer?.isPlaying == true) {
-                    rampMusicVolume(0f, durationMs = 450L)
+                    fadeJob?.cancel()
+                    rampMusicVolume(0f, durationMs = 350L)
                     musicPlayer?.pause()
                 }
-                val wavFile = withContext(Dispatchers.Default) {
-                    musicSynthesizer.getOrCreateScoreFile(mood)
+
+                val wavResult = withContext(Dispatchers.Default) {
+                    runCatching { musicSynthesizer.getOrCreateScoreFile(mood) }
                 }
-                if (wavFile != null && wavFile.exists()) {
-                    loadedMood = mood
+
+                if (!isActive || _state.value.mood != mood) return@launch
+
+                val wavFile = wavResult.getOrNull()
+                if (wavFile != null && wavFile.exists() && wavFile.length() > 44L) {
                     musicPlayer?.apply {
+                        stop()
                         setMediaItem(MediaItem.fromUri(Uri.fromFile(wavFile)))
                         prepare()
                     }
+                    loadedMood = mood
+                    preparingMood = null
+                    val shouldStart = (pendingMusicAutoStart || _state.value.isPlaying) &&
+                        !_state.value.musicMuted
+                    if (shouldStart) {
+                        startOrResumeMusicWithFadeIn()
+                    }
+                } else {
+                    loadedMood = null
+                    preparingMood = null
+                    wavResult.exceptionOrNull()?.let { err ->
+                        Log.e(TAG, "Failed to render background music for $mood", err)
+                        _state.value = _state.value.copy(
+                            statusMessage = "Musik latar gagal disiapkan: ${err.localizedMessage ?: "kesalahan berkas"}"
+                        )
+                    }
                 }
-            }
-            if (startImmediately && !_state.value.musicMuted && mood != CinematicMood.NONE) {
-                startOrResumeMusicWithFadeIn()
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                Log.e(TAG, "Unexpected error in prepareMusicTrack", t)
+                loadedMood = null
+                preparingMood = null
             }
         }
     }
@@ -499,9 +595,18 @@ class CinematicAudioController(
         val s = _state.value
         if (s.musicMuted || s.mood == CinematicMood.NONE) return
         val mp = musicPlayer ?: return
-        if (loadedMood != s.mood) {
-            prepareMusicTrack(s.mood, startImmediately = true)
+
+        if (loadedMood != s.mood || mp.mediaItemCount == 0) {
+            if (preparingMood == s.mood && prepareMusicJob?.isActive == true) {
+                pendingMusicAutoStart = true
+            } else {
+                prepareMusicTrack(s.mood, startImmediately = true)
+            }
             return
+        }
+
+        if (mp.playbackState == Player.STATE_IDLE) {
+            mp.prepare()
         }
         if (!mp.isPlaying) {
             mp.volume = 0f
@@ -510,15 +615,16 @@ class CinematicAudioController(
         }
         fadeJob?.cancel()
         fadeJob = scope.launch {
-            rampMusicVolume(computeTargetMusicGain(), durationMs = 1400L)
+            rampMusicVolume(computeTargetMusicGain(), durationMs = 1200L)
         }
     }
 
     private fun fadeOutAndPauseMusic() {
+        pendingMusicAutoStart = false
         val mp = musicPlayer ?: return
         fadeJob?.cancel()
         fadeJob = scope.launch {
-            rampMusicVolume(0f, durationMs = 850L)
+            rampMusicVolume(0f, durationMs = 750L)
             mp.pause()
         }
     }
@@ -528,7 +634,7 @@ class CinematicAudioController(
         if (s.musicMuted || s.mood == CinematicMood.NONE || !s.isPlaying) return
         fadeJob?.cancel()
         fadeJob = scope.launch {
-            rampMusicVolume(computeTargetMusicGain(), durationMs = 480L)
+            rampMusicVolume(computeTargetMusicGain(), durationMs = 450L)
         }
     }
 
@@ -609,11 +715,13 @@ class CinematicAudioController(
 
     fun release() {
         sleepTimerJob?.cancel()
+        prepareMusicJob?.cancel()
         tickerJob?.cancel()
         fadeJob?.cancel()
         mediaController?.removeListener(narrationListener)
         mediaController?.release()
         mediaController = null
+        musicPlayer?.removeListener(musicPlayerListener)
         musicPlayer?.release()
         musicPlayer = null
     }

@@ -492,9 +492,6 @@ class GendevBibleViewModel(application: Application) : AndroidViewModel(applicat
             val verses = bibleRepository.getChapterVerses(s.translation, _studioBook.value.abbr, _studioChapter.value)
             val sampleText = verses.firstOrNull { it.type == "content" }?.content
                 ?: "Tuhan adalah gembalaku, takkan kekurangan aku; Allah menuntunku di jalan yang benar."
-            if (s.aiMode == AiOperationMode.GOOGLE_AI && isOnline.value) {
-                postNotice("Menyiapkan pratinjau suara film Gemini AI (${s.narrator.displayName})...")
-            }
             val res = narrationEngine.previewVoice(
                 sampleText = sampleText,
                 narrator = s.narrator,

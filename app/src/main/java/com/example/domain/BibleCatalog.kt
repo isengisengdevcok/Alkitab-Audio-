@@ -71,21 +71,21 @@ enum class NarratorProfile(
 ) {
     MALE_DANIEL(
         id = "male_daniel",
-        displayName = "Daniel — Narator Pria (Charon)",
-        roleLabel = "Pria Dewasa • Narator Film Berwibawa",
-        description = "Suara pria dewasa yang dalam, hangat, penuh perasaan, dan berwibawa seperti pencerita film dokumenter Alkitab (Gemini AI + cadangan offline).",
+        displayName = "Daniel — Narator Pria",
+        roleLabel = "Pria Dewasa • TTS Lokal Vokal Jernih",
+        description = "Suara pria dewasa bahasa Indonesia yang dalam, hangat, berwibawa, dan jernih dengan pelafalan profesional serta mastering vokal jernih.",
         isMale = true,
-        defaultPitch = 0.86f,
-        defaultRate = 0.90f
+        defaultPitch = 0.93f,
+        defaultRate = 0.95f
     ),
     FEMALE_RUTH(
         id = "female_ruth",
-        displayName = "Ruth — Narator Wanita (Aoede)",
-        roleLabel = "Wanita Dewasa • Lembut & Penuh Penghayatan",
-        description = "Suara wanita dewasa yang jernih, merdu, lembut, dan penuh empati mendalam (Gemini AI + cadangan offline).",
+        displayName = "Ruth — Narator Wanita",
+        roleLabel = "Wanita Dewasa • Lembut & Artikulasi Jernih",
+        description = "Suara wanita dewasa bahasa Indonesia yang lembut, jernih, dan penuh penghayatan dengan jeda narasi profesional serta mastering vokal jernih.",
         isMale = false,
-        defaultPitch = 1.05f,
-        defaultRate = 0.92f
+        defaultPitch = 1.04f,
+        defaultRate = 0.96f
     );
 
     companion object {
@@ -118,12 +118,12 @@ enum class AiOperationMode(val id: String, val title: String, val subtitle: Stri
     GOOGLE_AI(
         id = "GOOGLE_AI",
         title = "Mode Google AI",
-        subtitle = "Suara film Gemini AI (gemini-3.8-flash-tts) penuh perasaan + cadangan TTS offline otomatis"
+        subtitle = "Arahan gaya & musik Gemini AI + narator TTS lokal Indonesia vokal jernih"
     ),
     LOCAL_AI(
         id = "LOCAL_AI",
         title = "Mode AI Lokal (Offline)",
-        subtitle = "Sintesis TTS lokal bahasa Indonesia 100% tanpa kuota internet & hemat baterai"
+        subtitle = "Sintesis TTS lokal bahasa Indonesia 100% offline dengan mastering vokal jernih"
     );
 
     companion object {

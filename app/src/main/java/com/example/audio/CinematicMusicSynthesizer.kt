@@ -3,9 +3,12 @@ package com.example.audio
 import android.content.Context
 import com.example.domain.CinematicMood
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.BufferedOutputStream
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -17,17 +20,14 @@ import kotlin.math.sin
 import kotlin.math.tanh
 
 /**
- * Studio V2 Cinematic Film-Score Synthesizer:
- * Renders original, 100% royalty-free 32 kHz stereo 16-bit PCM orchestral & acoustic
- * soundtracks locally on-device for all 6 mood categories:
- * - Warm stereo detuned string ensemble + deep cello root support
- * - Dynamic breathing low-pass acoustic filter sweep (removes digital harshness)
- * - Felt piano / concert harp with hammer warmth, harmonic decay & human micro-timing
- * - Lyrical solo cello / flute counter-melody lines
- * - Multi-tap damped cathedral / scoring-stage stereo hall reverb
- * - Analog soft-knee saturation + 2.0s seamless cosine loop crossfade
+ * Studio V3 Cinematic Film-Score Synthesizer:
+ * Renders original, 100% royalty-free 22.05 kHz stereo 16-bit PCM orchestral & acoustic
+ * soundtracks locally on-device for all 6 mood categories with thread-safe `Mutex` locking
+ * and strict RIFF/WAVE integrity verification so ExoPlayer never reads partial or corrupt files.
  */
 class CinematicMusicSynthesizer(private val context: Context) {
+
+    private val synthMutex = Mutex()
 
     private val scoreDir: File by lazy {
         File(context.filesDir, "music_scores").apply { mkdirs() }
@@ -36,31 +36,83 @@ class CinematicMusicSynthesizer(private val context: Context) {
     suspend fun getOrCreateScoreFile(mood: CinematicMood): File? = withContext(Dispatchers.Default) {
         if (mood == CinematicMood.NONE) return@withContext null
 
-        // Automatically remove legacy v1 scores after app upgrades so users immediately hear Studio V2 scores
-        scoreDir.listFiles { f -> f.name.startsWith("score_v1_") }?.forEach { runCatching { it.delete() } }
+        synthMutex.withLock {
+            // Remove any broken v1/v2 or stale temp files from prior builds/crashes
+            scoreDir.listFiles { f ->
+                f.name.startsWith("score_v1_") ||
+                    f.name.startsWith("score_v2_") ||
+                    f.name.endsWith(".tmp")
+            }?.forEach { runCatching { it.delete() } }
 
-        val target = File(scoreDir, "score_v2_${mood.id}.wav")
-        if (target.exists() && target.length() > 88_200L) {
-            return@withContext target
+            val target = File(scoreDir, "score_v3_${mood.id}.wav")
+            val sampleRate = DEFAULT_SAMPLE_RATE
+            val durationSec = DEFAULT_DURATION_SEC
+            val expectedFileSize = 44L + sampleRate.toLong() * durationSec.toLong() * 4L
+
+            if (isValidScoreWav(target, expectedFileSize)) {
+                return@withLock target
+            }
+
+            // Delete corrupted or mismatched score before re-synthesizing
+            if (target.exists()) {
+                runCatching { target.delete() }
+            }
+
+            val (left, right) = renderMoodSamples(mood, sampleRate, durationSec)
+
+            val tempFile = File(scoreDir, "score_v3_${mood.id}_${System.nanoTime()}.tmp")
+            try {
+                writeStereoWav16(tempFile, left, right, sampleRate)
+                if (!isValidScoreWav(tempFile, expectedFileSize)) {
+                    error("Berkas musik latar gagal lolos validasi WAV (${tempFile.length()} != $expectedFileSize)")
+                }
+                if (target.exists()) target.delete()
+                if (!tempFile.renameTo(target)) {
+                    tempFile.copyTo(target, overwrite = true)
+                    tempFile.delete()
+                }
+                if (isValidScoreWav(target, expectedFileSize)) target else null
+            } catch (t: Throwable) {
+                runCatching { tempFile.delete() }
+                runCatching { target.delete() }
+                throw t
+            }
         }
+    }
 
-        val sampleRate = 32000
-        val durationSec = 28
-        val (left, right) = renderMoodSamples(mood, sampleRate, durationSec)
-
-        val tempFile = File(scoreDir, "score_v2_${mood.id}.tmp")
-        writeStereoWav16(tempFile, left, right, sampleRate)
-        if (target.exists()) target.delete()
-        tempFile.renameTo(target)
-        target
+    fun invalidateScoreFile(mood: CinematicMood) {
+        if (mood == CinematicMood.NONE) return
+        runCatching {
+            File(scoreDir, "score_v3_${mood.id}.wav").delete()
+        }
     }
 
     internal companion object {
+        const val DEFAULT_SAMPLE_RATE = 22050
+        const val DEFAULT_DURATION_SEC = 24
+
+        fun isValidScoreWav(file: File, expectedFileSize: Long): Boolean {
+            if (!file.exists() || !file.isFile || file.length() != expectedFileSize) return false
+            return runCatching {
+                val header = ByteArray(44)
+                FileInputStream(file).use { input ->
+                    if (input.read(header) != 44) return false
+                }
+                val riff = String(header, 0, 4, Charsets.US_ASCII)
+                val wave = String(header, 8, 4, Charsets.US_ASCII)
+                val fmt = String(header, 12, 4, Charsets.US_ASCII)
+                val data = String(header, 36, 4, Charsets.US_ASCII)
+                val buf = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN)
+                val dataSize = buf.getInt(40).toLong()
+                riff == "RIFF" && wave == "WAVE" && fmt == "fmt " && data == "data" &&
+                    dataSize == expectedFileSize - 44L
+            }.getOrDefault(false)
+        }
 
         fun renderMoodSamples(
             mood: CinematicMood,
-            sampleRate: Int = 32000,
-            durationSec: Int = 28
+            sampleRate: Int = DEFAULT_SAMPLE_RATE,
+            durationSec: Int = DEFAULT_DURATION_SEC
         ): Pair<FloatArray, FloatArray> {
             val totalFrames = sampleRate * durationSec
             val left = FloatArray(totalFrames)
@@ -101,7 +153,7 @@ class CinematicMusicSynthesizer(private val context: Context) {
                 523.25, 493.88, 440.00, 392.00,
                 329.63, 392.00, 493.88, 392.00
             )
-            addLyricalCelloFluteVoice(left, right, sr, melody, stepSec = 1.75, gain = 0.16f)
+            addLyricalCelloFluteVoice(left, right, sr, melody, stepSec = 1.50, gain = 0.16f)
         }
 
         private fun renderWorship(left: FloatArray, right: FloatArray, sr: Int) {
@@ -119,7 +171,7 @@ class CinematicMusicSynthesizer(private val context: Context) {
                 261.63, 392.00, 493.88, 659.25,
                 293.66, 440.00, 587.33, 440.00
             )
-            addExpressiveFeltPiano(left, right, sr, feltPiano, stepSec = 1.75, gain = 0.27f)
+            addExpressiveFeltPiano(left, right, sr, feltPiano, stepSec = 1.50, gain = 0.27f)
         }
 
         private fun renderMiracle(left: FloatArray, right: FloatArray, sr: Int) {
@@ -137,7 +189,7 @@ class CinematicMusicSynthesizer(private val context: Context) {
                 739.99, 587.33, 493.88, 587.33,
                 587.33, 493.88, 392.00, 493.88
             )
-            addExpressiveFeltPiano(left, right, sr, harp, stepSec = 1.75, gain = 0.23f, brightHarp = true)
+            addExpressiveFeltPiano(left, right, sr, harp, stepSec = 1.50, gain = 0.23f, brightHarp = true)
         }
 
         private fun renderPassion(left: FloatArray, right: FloatArray, sr: Int) {
@@ -155,12 +207,12 @@ class CinematicMusicSynthesizer(private val context: Context) {
                 293.66, 261.63, 220.00, 293.66,
                 329.63, 246.94, 220.00, 207.65
             )
-            addExpressiveFeltPiano(left, right, sr, tenderPiano, stepSec = 1.75, gain = 0.24f)
+            addExpressiveFeltPiano(left, right, sr, tenderPiano, stepSec = 1.50, gain = 0.24f)
             val soloCello = listOf(
                 220.00, 246.94, 261.63, 220.00,
                 174.61, 196.00, 220.00, 174.61
             )
-            addLyricalCelloFluteVoice(left, right, sr, soloCello, stepSec = 3.5, gain = 0.14f)
+            addLyricalCelloFluteVoice(left, right, sr, soloCello, stepSec = 3.0, gain = 0.14f)
         }
 
         private fun renderVictory(left: FloatArray, right: FloatArray, sr: Int) {
@@ -176,7 +228,7 @@ class CinematicMusicSynthesizer(private val context: Context) {
                 311.13, 392.00, 466.16, 392.00,
                 349.23, 466.16, 587.33, 466.16
             )
-            addLyricalCelloFluteVoice(left, right, sr, nobleTheme, stepSec = 3.5, gain = 0.17f)
+            addLyricalCelloFluteVoice(left, right, sr, nobleTheme, stepSec = 3.0, gain = 0.17f)
         }
 
         private fun renderPeace(left: FloatArray, right: FloatArray, sr: Int) {
@@ -192,7 +244,7 @@ class CinematicMusicSynthesizer(private val context: Context) {
                 523.25, 392.00, 440.00, 349.23,
                 523.25, 440.00, 392.00, 349.23
             )
-            addExpressiveFeltPiano(left, right, sr, gentleDrops, stepSec = 3.5, gain = 0.16f)
+            addExpressiveFeltPiano(left, right, sr, gentleDrops, stepSec = 3.0, gain = 0.16f)
         }
 
         private fun renderWarmStringEnsemble(
@@ -205,7 +257,7 @@ class CinematicMusicSynthesizer(private val context: Context) {
             filterBaseHz: Double
         ) {
             val total = left.size
-            val segFrames = total / chords.size
+            val segFrames = (total / chords.size).coerceAtLeast(1)
             val twoPi = 2.0 * PI
 
             var lpL = 0.0
@@ -254,7 +306,7 @@ class CinematicMusicSynthesizer(private val context: Context) {
             val twoPi = 2.0 * PI
             var l = 0.0
             var r = 0.0
-            val scale = 0.50 / freqs.size
+            val scale = 0.50 / freqs.size.coerceAtLeast(1)
             for ((idx, f) in freqs.withIndex()) {
                 // Slow organic vibrato + dual chorus voices per note
                 val vib = 1.0 + 0.0018 * sin(twoPi * (4.6 + idx * 0.15) * t + idx)
@@ -428,46 +480,47 @@ class CinematicMusicSynthesizer(private val context: Context) {
                 right[i] = right[i] * ratio + right[tailIdx] * (1f - ratio)
             }
         }
-    }
 
-    private fun writeStereoWav16(file: File, left: FloatArray, right: FloatArray, sampleRate: Int) {
-        val numFrames = left.size
-        val channels = 2
-        val bitsPerSample = 16
-        val byteRate = sampleRate * channels * bitsPerSample / 8
-        val dataSize = numFrames * channels * 2
-        val riffSize = 36 + dataSize
+        internal fun writeStereoWav16(file: File, left: FloatArray, right: FloatArray, sampleRate: Int) {
+            val numFrames = left.size
+            val channels = 2
+            val bitsPerSample = 16
+            val byteRate = sampleRate * channels * bitsPerSample / 8
+            val dataSize = numFrames * channels * 2
+            val riffSize = 36 + dataSize
 
-        BufferedOutputStream(FileOutputStream(file), 65536).use { out ->
-            val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
-            header.put("RIFF".toByteArray(Charsets.US_ASCII))
-            header.putInt(riffSize)
-            header.put("WAVE".toByteArray(Charsets.US_ASCII))
-            header.put("fmt ".toByteArray(Charsets.US_ASCII))
-            header.putInt(16)
-            header.putShort(1)
-            header.putShort(channels.toShort())
-            header.putInt(sampleRate)
-            header.putInt(byteRate)
-            header.putShort((channels * bitsPerSample / 8).toShort())
-            header.putShort(bitsPerSample.toShort())
-            header.put("data".toByteArray(Charsets.US_ASCII))
-            header.putInt(dataSize)
-            out.write(header.array())
+            BufferedOutputStream(FileOutputStream(file), 65536).use { out ->
+                val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
+                header.put("RIFF".toByteArray(Charsets.US_ASCII))
+                header.putInt(riffSize)
+                header.put("WAVE".toByteArray(Charsets.US_ASCII))
+                header.put("fmt ".toByteArray(Charsets.US_ASCII))
+                header.putInt(16)
+                header.putShort(1)
+                header.putShort(channels.toShort())
+                header.putInt(sampleRate)
+                header.putInt(byteRate)
+                header.putShort((channels * bitsPerSample / 8).toShort())
+                header.putShort(bitsPerSample.toShort())
+                header.put("data".toByteArray(Charsets.US_ASCII))
+                header.putInt(dataSize)
+                out.write(header.array())
 
-            val pcmBuf = ByteBuffer.allocate(4096).order(ByteOrder.LITTLE_ENDIAN)
-            for (i in 0 until numFrames) {
-                val l = (left[i].coerceIn(-0.95f, 0.95f) * 32767f).toInt().toShort()
-                val r = (right[i].coerceIn(-0.95f, 0.95f) * 32767f).toInt().toShort()
-                if (pcmBuf.remaining() < 4) {
-                    out.write(pcmBuf.array(), 0, pcmBuf.position())
-                    pcmBuf.clear()
+                val pcmBuf = ByteBuffer.allocate(4096).order(ByteOrder.LITTLE_ENDIAN)
+                for (i in 0 until numFrames) {
+                    val l = (left[i].coerceIn(-0.95f, 0.95f) * 32767f).toInt().toShort()
+                    val r = (right[i].coerceIn(-0.95f, 0.95f) * 32767f).toInt().toShort()
+                    if (pcmBuf.remaining() < 4) {
+                        out.write(pcmBuf.array(), 0, pcmBuf.position())
+                        pcmBuf.clear()
+                    }
+                    pcmBuf.putShort(l)
+                    pcmBuf.putShort(r)
                 }
-                pcmBuf.putShort(l)
-                pcmBuf.putShort(r)
-            }
-            if (pcmBuf.position() > 0) {
-                out.write(pcmBuf.array(), 0, pcmBuf.position())
+                if (pcmBuf.position() > 0) {
+                    out.write(pcmBuf.array(), 0, pcmBuf.position())
+                }
+                out.flush()
             }
         }
     }

@@ -178,7 +178,7 @@ fun AiAudioStudioScreen(
                         style = MaterialTheme.typography.headlineLarge
                     )
                     Text(
-                        text = "Suara film Gemini AI penuh penghayatan dengan ejaan 'Allah' yang jernih, musik pengiring sinematik V2 & cadangan TTS offline.",
+                        text = "Narator TTS lokal Bahasa Indonesia dengan pelafalan profesional & vokal jernih, ditambah musik pengiring sinematik V3.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -254,11 +254,11 @@ fun AiAudioStudioScreen(
                         )
                         Text(
                             text = if (settings.aiMode == AiOperationMode.GOOGLE_AI && isOnline) {
-                                "Mesin Suara Aktif: Suara Film Gemini AI (gemini-3.8-flash-tts) + Pelafalan 'Allah' Indonesia Jernih • Cadangan TTS Offline Siap"
+                                "Mesin Suara Aktif: Narator TTS Lokal Indonesia (Pelafalan Profesional & Vokal Jernih) • Arahan Musik Gemini AI Aktif"
                             } else if (settings.aiMode == AiOperationMode.GOOGLE_AI) {
-                                "Sedang Offline — otomatis beralih ke Cadangan TTS Lokal Indonesia agar tetap bisa membuat audio."
+                                "Mode Offline — Narator TTS Lokal Indonesia (Vokal Jernih) siap menyintesis audio kapan saja."
                             } else {
-                                "Mode AI Lokal Aktif — menyintesis suara menggunakan mesin TTS offline di perangkat."
+                                "Mode AI Lokal Aktif — TTS Lokal Indonesia 100% offline dengan mastering vokal jernih."
                             },
                             style = MaterialTheme.typography.labelMedium,
                             color = if (settings.aiMode == AiOperationMode.GOOGLE_AI && isOnline) EmeraldOnline else MaterialTheme.colorScheme.onSurfaceVariant

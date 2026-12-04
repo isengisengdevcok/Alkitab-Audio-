@@ -259,10 +259,12 @@ object WavAudioMerger {
     }
 
     /**
-     * Applies gentle studio clarity mastering per verse segment:
+     * Applies studio broadcast vocal-clarity mastering per verse segment:
      * - Removes DC offset
-     * - Levels quiet TTS outputs consistently toward -1.5 dBFS (up to 2.8x gain)
-     * - Applies 8ms fade-in and 12ms fade-out so merged segments never click or pop
+     * - ~90 Hz high-pass filter removes boxiness/mud so voice sits above warm string music
+     * - Gentle ~3 kHz presence shelf sharpens vocal consonants & Indonesian vowel clarity ("Allah", "Tuhan")
+     * - RMS-aware gain leveling + soft-knee limiting toward -1.5 dBFS headroom
+     * - 10ms cosine fade-in and 15ms cosine fade-out so merged segments never click or pop
      */
     private fun masterSegmentPcm(
         pcmBytes: ByteArray,
@@ -271,8 +273,9 @@ object WavAudioMerger {
         bitsPerSample: Int
     ): ByteArray {
         if (bitsPerSample != 16 || pcmBytes.size < 4) return pcmBytes
+        val safeChannels = channels.coerceAtLeast(1)
         val totalSamples = pcmBytes.size / 2
-        val totalFrames = totalSamples / channels.coerceAtLeast(1)
+        val totalFrames = totalSamples / safeChannels
         if (totalFrames <= 0) return pcmBytes
 
         val inBuf = ByteBuffer.wrap(pcmBytes).order(ByteOrder.LITTLE_ENDIAN)
@@ -284,37 +287,78 @@ object WavAudioMerger {
             sum += v
         }
         val dcOffset = sum / totalSamples
+
+        // 1-pole high-pass (~90 Hz) + gentle upper-mid vocal presence shelf (~3.0 kHz)
+        val dt = 1.0 / sampleRate.coerceAtLeast(8000)
+        val hpRc = 1.0 / (2.0 * kotlin.math.PI * 90.0)
+        val hpAlpha = hpRc / (hpRc + dt)
+        val presenceRc = 1.0 / (2.0 * kotlin.math.PI * 2800.0)
+        val presenceAlpha = dt / (presenceRc + dt)
+
+        val hpPrevIn = DoubleArray(safeChannels)
+        val hpPrevOut = DoubleArray(safeChannels)
+        val lpPresence = DoubleArray(safeChannels)
+
         var peak = 0.0
-        for (i in 0 until totalSamples) {
-            val centered = samples[i] - dcOffset
-            samples[i] = centered
-            val absVal = kotlin.math.abs(centered)
-            if (absVal > peak) peak = absVal
+        var sumSq = 0.0
+        for (f in 0 until totalFrames) {
+            for (c in 0 until safeChannels) {
+                val idx = f * safeChannels + c
+                val x = samples[idx] - dcOffset
+                // High-pass clean vocal bottom end
+                val hp = hpAlpha * (hpPrevOut[c] + x - hpPrevIn[c])
+                hpPrevIn[c] = x
+                hpPrevOut[c] = hp
+
+                // Gentle +22% presence clarity boost on upper-mid speech frequencies
+                lpPresence[c] += presenceAlpha * (hp - lpPresence[c])
+                val highPart = hp - lpPresence[c]
+                val clarified = hp + highPart * 0.24
+                samples[idx] = clarified
+
+                val absVal = kotlin.math.abs(clarified)
+                if (absVal > peak) peak = absVal
+                sumSq += clarified * clarified
+            }
         }
 
-        val targetPeak = 32767.0 * 0.84 // ~ -1.5 dBFS headroom
-        val gain = if (peak > 400.0) {
-            (targetPeak / peak).coerceIn(0.65, 2.8)
+        val rms = kotlin.math.sqrt(sumSq / totalSamples.coerceAtLeast(1))
+        val targetPeak = 32767.0 * 0.85 // ~ -1.4 dBFS headroom
+        val targetRms = 32767.0 * 0.21  // Clear conversational broadcast loudness
+        val gain = if (peak > 450.0 && rms > 80.0) {
+            val peakLimitedGain = targetPeak / peak
+            val rmsGain = targetRms / rms
+            kotlin.math.min(peakLimitedGain * 1.12, rmsGain).coerceIn(0.70, 3.0)
         } else {
             1.0
         }
 
-        val fadeInFrames = ((sampleRate * 8) / 1000).coerceAtMost(totalFrames / 4)
-        val fadeOutFrames = ((sampleRate * 12) / 1000).coerceAtMost(totalFrames / 4)
+        val fadeInFrames = ((sampleRate * 10) / 1000).coerceAtMost(totalFrames / 4)
+        val fadeOutFrames = ((sampleRate * 15) / 1000).coerceAtMost(totalFrames / 4)
 
         val outBuf = ByteBuffer.allocate(totalSamples * 2).order(ByteOrder.LITTLE_ENDIAN)
         for (f in 0 until totalFrames) {
             var env = 1.0
             if (f < fadeInFrames && fadeInFrames > 0) {
-                env *= f.toDouble() / fadeInFrames
+                val p = f.toDouble() / fadeInFrames
+                env *= 0.5 - 0.5 * kotlin.math.cos(kotlin.math.PI * p)
             }
             val distFromEnd = totalFrames - 1 - f
             if (distFromEnd < fadeOutFrames && fadeOutFrames > 0) {
-                env *= distFromEnd.toDouble() / fadeOutFrames
+                val p = distFromEnd.toDouble() / fadeOutFrames
+                env *= 0.5 - 0.5 * kotlin.math.cos(kotlin.math.PI * p)
             }
-            for (c in 0 until channels) {
-                val idx = f * channels + c
-                val mastered = (samples[idx] * gain * env).toInt().coerceIn(-32767, 32767).toShort()
+            for (c in 0 until safeChannels) {
+                val idx = f * safeChannels + c
+                val driven = samples[idx] * gain
+                // Gentle soft-knee limiting above 82% full-scale so consonants never clip harshly
+                val norm = driven / 32767.0
+                val softSample = if (kotlin.math.abs(norm) > 0.82) {
+                    kotlin.math.tanh(norm / 0.92) * 0.92 * 32767.0
+                } else {
+                    driven
+                }
+                val mastered = (softSample * env).toInt().coerceIn(-32767, 32767).toShort()
                 outBuf.putShort(mastered)
             }
         }
