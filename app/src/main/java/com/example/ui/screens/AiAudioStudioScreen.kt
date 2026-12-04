@@ -170,7 +170,7 @@ fun AiAudioStudioScreen(
                         style = MaterialTheme.typography.headlineLarge
                     )
                     Text(
-                        text = "Sintesis ayat verbatim Bahasa Indonesia dengan arahan ekspresi Gemini & musik sinematik.",
+                        text = "Suara film Gemini AI penuh penghayatan dengan ejaan 'Allah' yang jernih, musik pengiring sinematik V2 & cadangan TTS offline.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -224,6 +224,26 @@ fun AiAudioStudioScreen(
                             }
                         }
                     }
+                }
+
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                    ),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Text(
+                        text = if (settings.aiMode == AiOperationMode.GOOGLE_AI && isOnline) {
+                            "Mesin Suara Aktif: Suara Film Gemini AI (gemini-3.8-flash-tts) + Pelafalan 'Allah' Indonesia Jernih • Cadangan TTS Offline Siap"
+                        } else if (settings.aiMode == AiOperationMode.GOOGLE_AI) {
+                            "Sedang Offline — otomatis beralih ke Cadangan TTS Lokal Indonesia agar tetap bisa membuat audio."
+                        } else {
+                            "Mode AI Lokal Aktif — menyintesis suara menggunakan mesin TTS offline di perangkat."
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (settings.aiMode == AiOperationMode.GOOGLE_AI && isOnline) EmeraldOnline else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                    )
                 }
 
                 // Transparent Local AI Diagnostics Card when Local Mode selected

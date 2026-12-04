@@ -465,18 +465,24 @@ class GendevBibleViewModel(application: Application) : AndroidViewModel(applicat
             val s = settings.value
             val verses = bibleRepository.getChapterVerses(s.translation, _studioBook.value.abbr, _studioChapter.value)
             val sampleText = verses.firstOrNull { it.type == "content" }?.content
-                ?: "Tuhan adalah gembalaku, takkan kekurangan aku. Ia membaringkan aku di padang yang berumput hijau."
+                ?: "Tuhan adalah gembalaku, takkan kekurangan aku; Allah menuntunku di jalan yang benar."
+            if (s.aiMode == AiOperationMode.GOOGLE_AI && isOnline.value) {
+                postNotice("Menyiapkan pratinjau suara film Gemini AI (${s.narrator.displayName})...")
+            }
             val res = narrationEngine.previewVoice(
                 sampleText = sampleText,
                 narrator = s.narrator,
                 style = s.narrationStyle,
+                mood = _studioMood.value,
                 tempo = _studioTempo.value,
                 pitch = _studioPitch.value,
-                volume = s.narratorVolume
+                volume = s.narratorVolume,
+                aiMode = s.aiMode,
+                isOnline = isOnline.value
             )
             res.fold(
                 onSuccess = { voiceName ->
-                    postNotice("Memutar pratinjau ${s.narrator.displayName} ($voiceName)")
+                    postNotice("Memutar pratinjau ${s.narrator.displayName} • $voiceName")
                 },
                 onFailure = { err ->
                     postNotice(err.localizedMessage ?: "Gagal memutar pratinjau suara.")
@@ -592,6 +598,10 @@ class GendevBibleViewModel(application: Application) : AndroidViewModel(applicat
                 tempo = chosenTempo,
                 pitch = _studioPitch.value,
                 interVersePauseMs = chosenPause,
+                aiMode = s.aiMode,
+                isOnline = isOnline.value,
+                mood = chosenMood,
+                directorNote = direction?.emotionalArc,
                 onProgress = { progress ->
                     _studioState.value = StudioGenerationState.Synthesizing(progress)
                 }
@@ -600,6 +610,12 @@ class GendevBibleViewModel(application: Application) : AndroidViewModel(applicat
             synthResult.fold(
                 onSuccess = { merged ->
                     val audioId = "${s.translation}:${book.abbr}:$chapter:${s.narrator.id}"
+                    val notes = buildString {
+                        append(merged.engineLabel)
+                        direction?.emotionalArc?.takeIf { it.isNotBlank() }?.let { arc ->
+                            append(" • ").append(arc)
+                        }
+                    }
                     val entity = GeneratedAudioEntity(
                         id = audioId,
                         translation = s.translation,
@@ -614,15 +630,14 @@ class GendevBibleViewModel(application: Application) : AndroidViewModel(applicat
                         fileSizeBytes = merged.fileSizeBytes,
                         durationMs = merged.totalDurationMs,
                         verseTimestampsJson = WavAudioMerger.timestampsToJson(merged.timestamps),
-                        aiDirectionNotes = direction?.emotionalArc
-                            ?: "Disintesis langsung dari teks resmi ${s.translation.uppercase()} (${s.aiMode.title}).",
+                        aiDirectionNotes = notes,
                         aiMode = s.aiMode.id,
                         createdAt = System.currentTimeMillis()
                     )
                     audioDao.upsertAudio(entity)
                     preferences.saveChapterMood(book.abbr, chapter, chosenMood)
                     _studioState.value = StudioGenerationState.Success(entity, direction)
-                    postNotice("Audio ${book.name} $chapter tersimpan offline (${formatFileSize(entity.fileSizeBytes)}).")
+                    postNotice("Audio ${book.name} $chapter tersimpan (${merged.engineLabel} • ${formatFileSize(entity.fileSizeBytes)}).")
 
                     if (autoPlayAfter) {
                         playGeneratedAudio(entity)
@@ -714,6 +729,9 @@ class GendevBibleViewModel(application: Application) : AndroidViewModel(applicat
                 tempo = s.narrator.defaultRate,
                 pitch = s.narrator.defaultPitch,
                 interVersePauseMs = s.interVersePauseMs,
+                aiMode = s.aiMode,
+                isOnline = isOnline.value,
+                mood = nextBook.defaultMood,
                 onProgress = {}
             )
             synth.onSuccess { merged ->
@@ -733,7 +751,7 @@ class GendevBibleViewModel(application: Application) : AndroidViewModel(applicat
                         fileSizeBytes = merged.fileSizeBytes,
                         durationMs = merged.totalDurationMs,
                         verseTimestampsJson = WavAudioMerger.timestampsToJson(merged.timestamps),
-                        aiDirectionNotes = "Disiapkan otomatis oleh Smart Offline Prefetch.",
+                        aiDirectionNotes = "${merged.engineLabel} • Disiapkan otomatis oleh Smart Offline Prefetch.",
                         aiMode = s.aiMode.id,
                         createdAt = System.currentTimeMillis()
                     )

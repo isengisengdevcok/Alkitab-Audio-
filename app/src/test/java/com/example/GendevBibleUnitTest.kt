@@ -173,4 +173,80 @@ class GendevBibleUnitTest {
         val firstChapterVerses = chapters.first()["verses"] as List<Map<String, Any>>
         assertTrue(firstChapterVerses.size >= 31)
     }
+
+    @Test
+    fun pronunciationHelperNormalizesDivineNamesWithoutChangingWords() {
+        val verbatim = "Pada mulanya ALLAH menciptakan langit dan bumi; TUHAN ALLAH berfirman: \"Jadilah terang.\""
+        val spoken = com.example.audio.IndonesianPronunciationHelper.prepareSpokenScripture(verbatim)
+
+        assertTrue(spoken.contains("Allah menciptakan"))
+        assertTrue(spoken.contains("Tuhan Allah berfirman"))
+        assertTrue(!spoken.contains("ALLAH"))
+        assertTrue(!spoken.contains("TUHAN"))
+
+        val styleMale = com.example.audio.IndonesianPronunciationHelper.buildCinematicSpeechStyle(
+            narrator = com.example.domain.NarratorProfile.MALE_DANIEL,
+            style = com.example.domain.NarrationStyle.CINEMATIC,
+            mood = com.example.domain.CinematicMood.CREATION
+        )
+        assertTrue(styleMale.contains("id-ID"))
+        assertTrue(styleMale.contains("Al-lah"))
+        assertTrue(styleMale.contains("film", ignoreCase = true))
+    }
+
+    @Test
+    fun wavAudioMergerWritesGeminiRawPcmAndResamplesMixedRates() {
+        val tmpDir = Files.createTempDirectory("gendev_pcm_mix_test").toFile()
+        try {
+            // Raw 24kHz mono 16-bit PCM (0.4s)
+            val rawPcmFrames = (24000 * 4) / 10
+            val rawBytes = ByteBuffer.allocate(rawPcmFrames * 2).order(ByteOrder.LITTLE_ENDIAN).apply {
+                for (i in 0 until rawPcmFrames) {
+                    putShort((kotlin.math.sin(2.0 * kotlin.math.PI * 440.0 * i / 24000.0) * 12000).toInt().toShort())
+                }
+            }.array()
+            val geminiSeg = File(tmpDir, "gemini_v1.wav")
+            WavAudioMerger.writeAudioPartToWav(rawBytes, "audio/L16;codec=pcm;rate=24000", geminiSeg)
+            assertTrue(geminiSeg.exists())
+            assertEquals((44 + rawBytes.size).toLong(), geminiSeg.length())
+
+            // Fallback offline 16kHz segment
+            val fallbackSeg = File(tmpDir, "offline_v2.wav").also { writeTestMonoWav(it, sampleRate = 16000, durationMs = 400) }
+            val outFile = File(tmpDir, "merged_hybrid.wav")
+            val merged = WavAudioMerger.mergeSegments(
+                segments = listOf(
+                    VerseAudioSegment(1, geminiSeg, 350L),
+                    VerseAudioSegment(2, fallbackSeg, 350L)
+                ),
+                outputFile = outFile,
+                engineLabel = "Hybrid Test"
+            )
+            assertTrue(outFile.exists())
+            assertEquals(2, merged.timestamps.size)
+            assertEquals("Hybrid Test", merged.engineLabel)
+            assertTrue(merged.totalDurationMs >= 1800L)
+        } finally {
+            tmpDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun studioV2MusicSynthesizerProducesNonSilentBalancedStereoForAllMoods() {
+        val moods = com.example.domain.CinematicMood.entries.filter { it != com.example.domain.CinematicMood.NONE }
+        for (mood in moods) {
+            val (left, right) = com.example.audio.CinematicMusicSynthesizer.renderMoodSamples(
+                mood = mood,
+                sampleRate = 16000,
+                durationSec = 4
+            )
+            assertEquals(64000, left.size)
+            assertEquals(64000, right.size)
+            val maxAbs = maxOf(
+                left.maxOf { kotlin.math.abs(it) },
+                right.maxOf { kotlin.math.abs(it) }
+            )
+            assertTrue("Mood ${mood.id} should produce audible non-silent signal", maxAbs > 0.1f)
+            assertTrue("Mood ${mood.id} should never clip above 0.98", maxAbs <= 0.98f)
+        }
+    }
 }

@@ -71,18 +71,18 @@ enum class NarratorProfile(
 ) {
     MALE_DANIEL(
         id = "male_daniel",
-        displayName = "Daniel — Narator Pria",
-        roleLabel = "Pria Dewasa • Hangat & Berwibawa",
-        description = "Suara pria dewasa yang hangat, tenang, merdu, dan berwibawa seperti dokumenter film Alkitab.",
+        displayName = "Daniel — Narator Pria (Charon)",
+        roleLabel = "Pria Dewasa • Narator Film Berwibawa",
+        description = "Suara pria dewasa yang dalam, hangat, penuh perasaan, dan berwibawa seperti pencerita film dokumenter Alkitab (Gemini AI + cadangan offline).",
         isMale = true,
         defaultPitch = 0.86f,
         defaultRate = 0.90f
     ),
     FEMALE_RUTH(
         id = "female_ruth",
-        displayName = "Ruth — Narator Wanita",
+        displayName = "Ruth — Narator Wanita (Aoede)",
         roleLabel = "Wanita Dewasa • Lembut & Penuh Penghayatan",
-        description = "Suara wanita dewasa yang lembut, jelas, hangat, dan penuh penghayatan rohani.",
+        description = "Suara wanita dewasa yang jernih, merdu, lembut, dan penuh empati mendalam (Gemini AI + cadangan offline).",
         isMale = false,
         defaultPitch = 1.05f,
         defaultRate = 0.92f
@@ -118,12 +118,12 @@ enum class AiOperationMode(val id: String, val title: String, val subtitle: Stri
     GOOGLE_AI(
         id = "GOOGLE_AI",
         title = "Mode Google AI",
-        subtitle = "Arahan narasi & asisten Gemini via Firebase AI Logic + penyimpanan audio lokal"
+        subtitle = "Suara film Gemini AI (gemini-3.8-flash-tts) penuh perasaan + cadangan TTS offline otomatis"
     ),
     LOCAL_AI(
         id = "LOCAL_AI",
         title = "Mode AI Lokal (Offline)",
-        subtitle = "Sintesis TTS lokal bahasa Indonesia tanpa internet & arsitektur paket suara offline"
+        subtitle = "Sintesis TTS lokal bahasa Indonesia 100% tanpa kuota internet & hemat baterai"
     );
 
     companion object {

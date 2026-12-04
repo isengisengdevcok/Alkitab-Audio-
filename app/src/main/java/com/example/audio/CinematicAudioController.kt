@@ -528,14 +528,14 @@ class CinematicAudioController(
         if (s.musicMuted || s.mood == CinematicMood.NONE || !s.isPlaying) return
         fadeJob?.cancel()
         fadeJob = scope.launch {
-            rampMusicVolume(computeTargetMusicGain(), durationMs = 360L)
+            rampMusicVolume(computeTargetMusicGain(), durationMs = 480L)
         }
     }
 
     private fun computeTargetMusicGain(): Float {
         val s = _state.value
         if (s.musicMuted || s.mood == CinematicMood.NONE) return 0f
-        val duckFactor = if (s.autoDucking && s.isMusicDuckingActive) 0.34f else 0.88f
+        val duckFactor = if (s.autoDucking && s.isMusicDuckingActive) 0.30f else 0.90f
         return (s.musicVolume * duckFactor).coerceIn(0f, 1f)
     }
 

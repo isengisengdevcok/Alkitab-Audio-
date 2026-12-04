@@ -17,7 +17,7 @@
 ## Tangkapan Layar & Fitur Utama
 
 <!-- AI-FEATURES-START -->
-<!-- Generated automatically by scripts/update_ai_showcase.py (Codebase Auto-Scan) on 2026-12-04 07:29 UTC -->
+<!-- Generated automatically by scripts/update_ai_showcase.py (Codebase Auto-Scan) on 2026-12-04 08:13 UTC -->
 
 ### Tangkapan Layar & Pratinjau Fitur APK
 
@@ -39,7 +39,7 @@
 6. **AI Audio Studio & AI Bible Assistant (Google Gemini via Firebase AI Logic)** — 2 narator Indonesia (*Daniel* & *Ruth*), arahan ekspresi sinematik, paket audio kurasi AI, serta tanya-jawab konteks ayat yang memisahkan teks Alkitab resmi dari refleksi AI.
 7. **Antarmuka Material Design 3 / Material You (7 Layar Utama)** — Mencakup `AiAssistantScreen, AiAudioStudioScreen, AudioPlayerScreen, BibleReaderScreen, HomeScreen, OfflineLibraryScreen, SettingsScreen` dengan tema *Luxury Dark Sanctuary*.
 
-_Terakhir disinkronkan otomatis: **2026-12-04 07:29 UTC** • Lihat detail arsitektur di [`docs/FEATURES_SHOWCASE.md`](docs/FEATURES_SHOWCASE.md)._
+_Terakhir disinkronkan otomatis: **2026-12-04 08:13 UTC** • Lihat detail arsitektur di [`docs/FEATURES_SHOWCASE.md`](docs/FEATURES_SHOWCASE.md)._
 <!-- AI-FEATURES-END -->
 
 ---
@@ -48,7 +48,7 @@ _Terakhir disinkronkan otomatis: **2026-12-04 07:29 UTC** • Lihat detail arsit
 
 - **Native Android (Kotlin + Jetpack Compose) vs Tauri v2:** Lingkungan build AI Studio Android menargetkan toolchain Native Android Gradle (`Kotlin`, `Jetpack Compose`, `Room SQLite`, `Media3 ExoPlayer`, `Firebase AI Logic`). Seluruh fitur inti diimplementasikan penuh secara Native Android agar cepat, stabil di latar belakang, dan langsung dapat di-build menjadi APK.
 - **Teks Alkitab Offline Tertanam di APK:** Seluruh 66 kitab (1.189 pasal, 31.084 ayat) *Terjemahan Baru (TB)* tertanam langsung sebagai paket terkompresi di `app/src/main/assets/bible_seed.json.gz` (diimpor otomatis ke SQLite pada peluncuran pertama atas izin pemilik proyek dengan atribusi © **Lembaga Alkitab Indonesia 1974** / SABDA). Pengguna dapat membaca & mencari seluruh Alkitab secara offline seketika, dan hanya perlu mengunduh **Audio per Kitab** sesuai kebutuhan.
-- **Kualitas & Kecepatan Suara TTS:** Sintesis audio memprioritaskan paket suara Bahasa Indonesia (`id-ID`) lokal/offline perangkat agar cepat dan anti-timeout (timeout 60 detik + 3x retry otomatis), berjalan di latar belakang via `BookAudioDownloadService`.
+- **Suara Narator Film Gemini AI + Cadangan TTS Offline:** Saat online dalam Mode Google AI, narasi Alkitab disintesis menggunakan **Gemini AI Voice (`gemini-3.8-flash-tts` / failover `gemini-3.8-flash-lite-tts`)** dengan suara sinematik **Daniel (`Charon`)** & **Ruth (`Aoede`)**, arahan `SpeechMetadata` penuh perasaan, serta artikulasi ejaan **"Allah"** Bahasa Indonesia yang jernih dan takzim. Jika offline atau kuota habis, aplikasi otomatis beralih ke **TTS Lokal Indonesia (`id-ID`)** di perangkat. Musik latar V2 kini menggunakan ensemble string hangat, piano/harp ekspresif, solo cello/flute, serta reverb aula sinema (*32 kHz stereo*).
 
 ---
 

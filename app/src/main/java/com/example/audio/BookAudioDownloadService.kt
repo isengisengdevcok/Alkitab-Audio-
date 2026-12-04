@@ -8,6 +8,8 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
@@ -303,6 +305,7 @@ class BookAudioDownloadService : Service() {
                 }
 
                 val chosenMood = moodOverride ?: book.defaultMood
+                val networkReady = isNetworkConnected()
                 var chapterResult: Result<MergedChapterAudio>? = null
                 for (chapterAttempt in 1..2) {
                     chapterResult = narrationEngine.generateChapterAudio(
@@ -315,6 +318,9 @@ class BookAudioDownloadService : Service() {
                         tempo = tempo,
                         pitch = pitch,
                         interVersePauseMs = pauseMs,
+                        aiMode = settings.aiMode,
+                        isOnline = networkReady,
+                        mood = chosenMood,
                         onProgress = { p ->
                             BookDownloadCoordinator.update {
                                 it.copy(
@@ -346,7 +352,7 @@ class BookAudioDownloadService : Service() {
                             fileSizeBytes = merged.fileSizeBytes,
                             durationMs = merged.totalDurationMs,
                             verseTimestampsJson = WavAudioMerger.timestampsToJson(merged.timestamps),
-                            aiDirectionNotes = "Unduh latar belakang per kitab: $title",
+                            aiDirectionNotes = "${merged.engineLabel} • Unduh kitab: $title",
                             aiMode = settings.aiMode.id,
                             createdAt = System.currentTimeMillis()
                         )
@@ -401,6 +407,15 @@ class BookAudioDownloadService : Service() {
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
+    }
+
+    private fun isNetworkConnected(): Boolean {
+        return runCatching {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val active = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(active) ?: return false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        }.getOrDefault(false)
     }
 
     private fun updateProgressAndNotification(

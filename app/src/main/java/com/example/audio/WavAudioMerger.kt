@@ -21,7 +21,8 @@ data class MergedChapterAudio(
     val outputFile: File,
     val totalDurationMs: Long,
     val fileSizeBytes: Long,
-    val timestamps: List<VerseTimestamp>
+    val timestamps: List<VerseTimestamp>,
+    val engineLabel: String = "TTS Lokal Indonesia"
 )
 
 private data class ParsedWavData(
@@ -32,15 +33,79 @@ private data class ParsedWavData(
 )
 
 /**
- * Merges ordered per-verse WAV segments synthesized by Android TTS into a single continuous
- * chapter WAV file with configured inter-verse silence pauses, producing exact millisecond
- * timestamps for synchronized verse highlighting during Media3 playback.
+ * Merges ordered per-verse WAV segments synthesized by Gemini AI Voice and/or offline
+ * Android TTS into a single continuous, studio-leveled chapter WAV file with configured
+ * inter-verse silence pauses and millisecond timestamps for synchronized highlighting.
  */
 object WavAudioMerger {
 
+    private val SAMPLE_RATE_REGEX = Regex("(?:rate|samplerate)=(\\d+)", RegexOption.IGNORE_CASE)
+    private val CHANNELS_REGEX = Regex("channels=(\\d+)", RegexOption.IGNORE_CASE)
+
+    /**
+     * Writes an audio payload returned by Gemini TTS (`audio/wav` or headerless `audio/L16` /
+     * `audio/pcm` at 24kHz) into a standard 16-bit little-endian PCM WAV file.
+     */
+    fun writeAudioPartToWav(
+        audioBytes: ByteArray,
+        mimeType: String,
+        outputFile: File
+    ) {
+        require(audioBytes.isNotEmpty()) { "Data audio kosong." }
+        outputFile.parentFile?.mkdirs()
+
+        val hasRiffHeader = audioBytes.size >= 44 &&
+            audioBytes[0] == 'R'.code.toByte() &&
+            audioBytes[1] == 'I'.code.toByte() &&
+            audioBytes[2] == 'F'.code.toByte() &&
+            audioBytes[3] == 'F'.code.toByte() &&
+            audioBytes[8] == 'W'.code.toByte() &&
+            audioBytes[9] == 'A'.code.toByte() &&
+            audioBytes[10] == 'V'.code.toByte() &&
+            audioBytes[11] == 'E'.code.toByte()
+
+        if (hasRiffHeader) {
+            FileOutputStream(outputFile).use { it.write(audioBytes) }
+            return
+        }
+
+        val sampleRate = SAMPLE_RATE_REGEX.find(mimeType)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            ?.coerceIn(8000, 96000) ?: 24000
+        val channels = CHANNELS_REGEX.find(mimeType)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            ?.coerceIn(1, 2) ?: 1
+
+        val isExplicitBigEndian = mimeType.contains("endianness=big", ignoreCase = true) ||
+            mimeType.contains("pcm_be", ignoreCase = true)
+
+        val alignedSize = audioBytes.size and 1.inv()
+        val pcmBytes = if (isExplicitBigEndian && alignedSize >= 2) {
+            ByteArray(alignedSize).also { out ->
+                var idx = 0
+                while (idx < alignedSize) {
+                    out[idx] = audioBytes[idx + 1]
+                    out[idx + 1] = audioBytes[idx]
+                    idx += 2
+                }
+            }
+        } else if (alignedSize == audioBytes.size) {
+            audioBytes
+        } else {
+            audioBytes.copyOf(alignedSize)
+        }
+
+        writeWav(
+            file = outputFile,
+            pcm = pcmBytes,
+            sampleRate = sampleRate,
+            channels = channels,
+            bitsPerSample = 16
+        )
+    }
+
     fun mergeSegments(
         segments: List<VerseAudioSegment>,
-        outputFile: File
+        outputFile: File,
+        engineLabel: String = "TTS Lokal Indonesia"
     ): MergedChapterAudio {
         require(segments.isNotEmpty()) { "Tidak ada segmen audio ayat untuk digabungkan." }
 
@@ -75,10 +140,11 @@ object WavAudioMerger {
         for ((index, pair) in parsedList.withIndex()) {
             val (seg, wav) = pair
             val normalizedPcm = normalizePcm(wav, sampleRate, channels, bitsPerSample)
-            val segDurationMs = ((normalizedPcm.size.toDouble() / bytesPerFrame) / sampleRate * 1000.0).toLong()
+            val masteredPcm = masterSegmentPcm(normalizedPcm, sampleRate, channels, bitsPerSample)
+            val segDurationMs = ((masteredPcm.size.toDouble() / bytesPerFrame) / sampleRate * 1000.0).toLong()
 
             val startMs = cursorMs
-            pcmStream.write(normalizedPcm)
+            pcmStream.write(masteredPcm)
             cursorMs += segDurationMs
             val endMs = cursorMs
 
@@ -115,17 +181,18 @@ object WavAudioMerger {
             outputFile = outputFile,
             totalDurationMs = cursorMs,
             fileSizeBytes = outputFile.length(),
-            timestamps = timestamps
+            timestamps = timestamps,
+            engineLabel = engineLabel
         )
     }
 
     private fun readWav(file: File): ParsedWavData {
         val bytes = FileInputStream(file).use { it.readBytes() }
-        if (bytes.size < 44) return ParsedWavData(22050, 1, 16, ByteArray(0))
+        if (bytes.size < 44) return ParsedWavData(24000, 1, 16, ByteArray(0))
 
         val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
         var offset = 12 // skip RIFF + size + WAVE
-        var sampleRate = 22050
+        var sampleRate = 24000
         var channels = 1
         var bitsPerSample = 16
         var pcm = ByteArray(0)
@@ -165,21 +232,90 @@ object WavAudioMerger {
         if (wav.sampleRate == targetRate && wav.channels == targetChannels && wav.bitsPerSample == targetBits) {
             return wav.pcmBytes
         }
-        // Simple linear resampling & mono/stereo conversion for 16-bit PCM
+        // Linear interpolation resampling & channel adaptation for 16-bit PCM
         if (wav.bitsPerSample != 16 || targetBits != 16 || wav.pcmBytes.isEmpty()) {
             return wav.pcmBytes
         }
         val inBuf = ByteBuffer.wrap(wav.pcmBytes).order(ByteOrder.LITTLE_ENDIAN)
         val inFrames = wav.pcmBytes.size / (2 * wav.channels)
+        if (inFrames <= 0) return ByteArray(0)
         val outFrames = ((inFrames.toLong() * targetRate) / wav.sampleRate).toInt().coerceAtLeast(1)
         val outBuf = ByteBuffer.allocate(outFrames * 2 * targetChannels).order(ByteOrder.LITTLE_ENDIAN)
 
         for (i in 0 until outFrames) {
             val srcPos = (i.toDouble() * wav.sampleRate / targetRate)
             val idx0 = srcPos.toInt().coerceIn(0, inFrames - 1)
-            val sample = inBuf.getShort(idx0 * 2 * wav.channels)
+            val idx1 = (idx0 + 1).coerceIn(0, inFrames - 1)
+            val frac = srcPos - idx0
             for (c in 0 until targetChannels) {
-                outBuf.putShort(sample)
+                val srcChan = c.coerceAtMost(wav.channels - 1)
+                val s0 = inBuf.getShort((idx0 * wav.channels + srcChan) * 2).toDouble()
+                val s1 = inBuf.getShort((idx1 * wav.channels + srcChan) * 2).toDouble()
+                val interpolated = (s0 + (s1 - s0) * frac).toInt().coerceIn(-32768, 32767).toShort()
+                outBuf.putShort(interpolated)
+            }
+        }
+        return outBuf.array()
+    }
+
+    /**
+     * Applies gentle studio clarity mastering per verse segment:
+     * - Removes DC offset
+     * - Levels quiet TTS outputs consistently toward -1.5 dBFS (up to 2.8x gain)
+     * - Applies 8ms fade-in and 12ms fade-out so merged segments never click or pop
+     */
+    private fun masterSegmentPcm(
+        pcmBytes: ByteArray,
+        sampleRate: Int,
+        channels: Int,
+        bitsPerSample: Int
+    ): ByteArray {
+        if (bitsPerSample != 16 || pcmBytes.size < 4) return pcmBytes
+        val totalSamples = pcmBytes.size / 2
+        val totalFrames = totalSamples / channels.coerceAtLeast(1)
+        if (totalFrames <= 0) return pcmBytes
+
+        val inBuf = ByteBuffer.wrap(pcmBytes).order(ByteOrder.LITTLE_ENDIAN)
+        val samples = DoubleArray(totalSamples)
+        var sum = 0.0
+        for (i in 0 until totalSamples) {
+            val v = inBuf.getShort(i * 2).toDouble()
+            samples[i] = v
+            sum += v
+        }
+        val dcOffset = sum / totalSamples
+        var peak = 0.0
+        for (i in 0 until totalSamples) {
+            val centered = samples[i] - dcOffset
+            samples[i] = centered
+            val absVal = kotlin.math.abs(centered)
+            if (absVal > peak) peak = absVal
+        }
+
+        val targetPeak = 32767.0 * 0.84 // ~ -1.5 dBFS headroom
+        val gain = if (peak > 400.0) {
+            (targetPeak / peak).coerceIn(0.65, 2.8)
+        } else {
+            1.0
+        }
+
+        val fadeInFrames = ((sampleRate * 8) / 1000).coerceAtMost(totalFrames / 4)
+        val fadeOutFrames = ((sampleRate * 12) / 1000).coerceAtMost(totalFrames / 4)
+
+        val outBuf = ByteBuffer.allocate(totalSamples * 2).order(ByteOrder.LITTLE_ENDIAN)
+        for (f in 0 until totalFrames) {
+            var env = 1.0
+            if (f < fadeInFrames && fadeInFrames > 0) {
+                env *= f.toDouble() / fadeInFrames
+            }
+            val distFromEnd = totalFrames - 1 - f
+            if (distFromEnd < fadeOutFrames && fadeOutFrames > 0) {
+                env *= distFromEnd.toDouble() / fadeOutFrames
+            }
+            for (c in 0 until channels) {
+                val idx = f * channels + c
+                val mastered = (samples[idx] * gain * env).toInt().coerceIn(-32767, 32767).toShort()
+                outBuf.putShort(mastered)
             }
         }
         return outBuf.array()
