@@ -117,51 +117,6 @@ class CinematicAudioController(
     private val _state = MutableStateFlow(AudioPlayerState())
     val state: StateFlow<AudioPlayerState> = _state.asStateFlow()
 
-    init {
-        connectMediaSession()
-        initMusicPlayer()
-    }
-
-    private fun connectMediaSession() {
-        val sessionToken = SessionToken(context, ComponentName(context, BiblePlaybackService::class.java))
-        val future = MediaController.Builder(context, sessionToken).buildAsync()
-        future.addListener(
-            {
-                runCatching {
-                    val controller = future.get()
-                    mediaController = controller
-                    controller.addListener(narrationListener)
-                    applyNarrationSettings(controller)
-                    startPositionTicker()
-                    pendingChapterLoad?.let { pending ->
-                        pendingChapterLoad = null
-                        applyChapterToController(controller, pending)
-                    }
-                }.onFailure { e ->
-                    Log.e(TAG, "Failed to bind MediaController to BiblePlaybackService", e)
-                }
-            },
-            context.mainExecutor
-        )
-    }
-
-    private fun initMusicPlayer() {
-        val musicAttrs = AudioAttributes.Builder()
-            .setUsage(C.USAGE_MEDIA)
-            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-            .build()
-
-        // handleAudioFocus = false so narration MediaSession owns audio focus exclusively
-        musicPlayer = ExoPlayer.Builder(context)
-            .setAudioAttributes(musicAttrs, false)
-            .setWakeMode(C.WAKE_MODE_LOCAL)
-            .build().apply {
-                repeatMode = Player.REPEAT_MODE_ONE
-                volume = 0f
-                addListener(musicPlayerListener)
-            }
-    }
-
     private val musicPlayerListener = object : Player.Listener {
         override fun onPlayerError(error: PlaybackException) {
             Log.e(TAG, "Background music playback error: ${error.errorCodeName}", error)
@@ -221,6 +176,55 @@ class CinematicAudioController(
                     }
                 }
             }
+        }
+    }
+
+    init {
+        connectMediaSession()
+        initMusicPlayer()
+    }
+
+    private fun connectMediaSession() {
+        val sessionToken = SessionToken(context, ComponentName(context, BiblePlaybackService::class.java))
+        val future = MediaController.Builder(context, sessionToken).buildAsync()
+        future.addListener(
+            {
+                runCatching {
+                    val controller = future.get()
+                    mediaController = controller
+                    controller.addListener(narrationListener)
+                    applyNarrationSettings(controller)
+                    startPositionTicker()
+                    pendingChapterLoad?.let { pending ->
+                        pendingChapterLoad = null
+                        applyChapterToController(controller, pending)
+                    }
+                }.onFailure { e ->
+                    Log.e(TAG, "Failed to bind MediaController to BiblePlaybackService", e)
+                }
+            },
+            context.mainExecutor
+        )
+    }
+
+    private fun initMusicPlayer() {
+        runCatching {
+            val musicAttrs = AudioAttributes.Builder()
+                .setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                .build()
+
+            // handleAudioFocus = false so narration MediaSession owns audio focus exclusively
+            musicPlayer = ExoPlayer.Builder(context)
+                .setAudioAttributes(musicAttrs, false)
+                .setWakeMode(C.WAKE_MODE_LOCAL)
+                .build().apply {
+                    repeatMode = Player.REPEAT_MODE_ONE
+                    volume = 0f
+                    addListener(musicPlayerListener)
+                }
+        }.onFailure { e ->
+            Log.e(TAG, "Failed to initialize background music ExoPlayer", e)
         }
     }
 
