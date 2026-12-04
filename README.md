@@ -17,7 +17,7 @@
 ## Tangkapan Layar & Fitur Utama
 
 <!-- AI-FEATURES-START -->
-<!-- Generated automatically by scripts/update_ai_showcase.py (Codebase Auto-Scan) on 2026-12-04 08:13 UTC -->
+<!-- Generated automatically by scripts/update_ai_showcase.py (Codebase Auto-Scan) on 2026-12-04 08:19 UTC -->
 
 ### Tangkapan Layar & Pratinjau Fitur APK
 
@@ -39,7 +39,7 @@
 6. **AI Audio Studio & AI Bible Assistant (Google Gemini via Firebase AI Logic)** — 2 narator Indonesia (*Daniel* & *Ruth*), arahan ekspresi sinematik, paket audio kurasi AI, serta tanya-jawab konteks ayat yang memisahkan teks Alkitab resmi dari refleksi AI.
 7. **Antarmuka Material Design 3 / Material You (7 Layar Utama)** — Mencakup `AiAssistantScreen, AiAudioStudioScreen, AudioPlayerScreen, BibleReaderScreen, HomeScreen, OfflineLibraryScreen, SettingsScreen` dengan tema *Luxury Dark Sanctuary*.
 
-_Terakhir disinkronkan otomatis: **2026-12-04 08:13 UTC** • Lihat detail arsitektur di [`docs/FEATURES_SHOWCASE.md`](docs/FEATURES_SHOWCASE.md)._
+_Terakhir disinkronkan otomatis: **2026-12-04 08:19 UTC** • Lihat detail arsitektur di [`docs/FEATURES_SHOWCASE.md`](docs/FEATURES_SHOWCASE.md)._
 <!-- AI-FEATURES-END -->
 
 ---
