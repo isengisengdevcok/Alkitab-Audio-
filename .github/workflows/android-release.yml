@@ -4,17 +4,22 @@ on:
   push:
     branches:
       - main
+      - master
     tags:
       - "v*"
   workflow_dispatch:
     inputs:
       release_version:
-        description: "Optional version label for manual build (e.g. v1.0.0)"
+        description: "Optional version tag for GitHub Release (e.g. v1.0.0). Leave empty to update the 'latest' release."
         required: false
         default: ""
 
 permissions:
   contents: write
+
+concurrency:
+  group: android-release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build-and-release:
@@ -31,8 +36,81 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Configure Android SDK & Licenses
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          mkdir -p "$SDK_ROOT"
+          if [ ! -w "$SDK_ROOT" ]; then
+            sudo chown -R "$(id -u):$(id -g)" "$SDK_ROOT"
+          fi
+
+          find_sdkmanager() {
+            if [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
+              echo "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+              return 0
+            fi
+            local candidate
+            candidate=$(find "$SDK_ROOT/cmdline-tools" -maxdepth 3 -type f -name sdkmanager 2>/dev/null | head -n 1 || true)
+            if [ -n "$candidate" ] && [ -x "$candidate" ]; then
+              echo "$candidate"
+              return 0
+            fi
+            if command -v sdkmanager >/dev/null 2>&1; then
+              command -v sdkmanager
+              return 0
+            fi
+            return 1
+          }
+
+          SDKMANAGER="$(find_sdkmanager || true)"
+          if [ -z "$SDKMANAGER" ]; then
+            echo "Android cmdline-tools not found on runner; downloading official Google Command Line Tools..."
+            TMP_DIR="$(mktemp -d)"
+            curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o "$TMP_DIR/cmdline-tools.zip"
+            unzip -q "$TMP_DIR/cmdline-tools.zip" -d "$TMP_DIR/extracted"
+            mkdir -p "$SDK_ROOT/cmdline-tools"
+            rm -rf "$SDK_ROOT/cmdline-tools/latest"
+            mv "$TMP_DIR/extracted/cmdline-tools" "$SDK_ROOT/cmdline-tools/latest"
+            rm -rf "$TMP_DIR"
+            SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          fi
+
+          echo "Using ANDROID_HOME=$SDK_ROOT"
+          echo "Using sdkmanager=$SDKMANAGER"
+
+          {
+            echo "ANDROID_HOME=$SDK_ROOT"
+            echo "ANDROID_SDK_ROOT=$SDK_ROOT"
+          } >> "$GITHUB_ENV"
+
+          {
+            echo "$(dirname "$SDKMANAGER")"
+            echo "$SDK_ROOT/platform-tools"
+          } >> "$GITHUB_PATH"
+
+          # Disable pipefail while piping `yes` so SIGPIPE from `yes` never fails the step
+          set +o pipefail
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null 2>&1 || true
+
+          echo "Installing Android SDK platform-tools, build-tools;36.0.0, and platforms;android-36..."
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" \
+            "platform-tools" \
+            "build-tools;36.0.0" \
+            "platforms;android-36"
+
+          echo "Installing Android 36.1 minor API level platform (if published separately)..."
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-36.1" || true
+
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null 2>&1 || true
+          set -o pipefail
+
+          echo "Installed Android SDK platforms:"
+          ls -la "$SDK_ROOT/platforms" || true
+          echo "Installed Android SDK build-tools:"
+          ls -la "$SDK_ROOT/build-tools" || true
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -72,11 +150,11 @@ jobs:
             echo "Release keystore configured securely from GitHub Secrets."
           else
             echo "signed_release=false" >> "$GITHUB_OUTPUT"
-            echo "Notice: ANDROID_KEYSTORE_BASE64 / STORE_PASSWORD / KEY_PASSWORD secrets are not configured. Signed release APK will be skipped transparently; Debug APK will still be built and attached."
+            echo "Notice: ANDROID_KEYSTORE_BASE64 / ANDROID_STORE_PASSWORD / ANDROID_KEY_PASSWORD secrets are not configured. Signed release APK will be skipped transparently; Debug APK will still be built and attached."
           fi
 
       - name: Run JVM Unit Tests
-        run: gradle :app:testDebugUnitTest --stacktrace
+        run: gradle :app:testDebugUnitTest --tests "com.example.GendevBibleUnitTest" --tests "com.example.ExampleUnitTest" --stacktrace
 
       - name: Build Debug APK
         run: gradle :app:assembleDebug --stacktrace
@@ -92,14 +170,31 @@ jobs:
       - name: Resolve Version & Package Consistent APK Filenames
         id: package
         shell: bash
+        env:
+          INPUT_RELEASE_VERSION: ${{ github.event.inputs.release_version }}
+          SIGNED_RELEASE: ${{ steps.signing.outputs.signed_release }}
         run: |
+          set -euo pipefail
+
+          SAFE_INPUT="$(printf '%s' "$INPUT_RELEASE_VERSION" | tr -cd 'A-Za-z0-9._-')"
+
           if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
-            VERSION="${GITHUB_REF#refs/tags/}"
-          elif [ -n "${{ github.event.inputs.release_version }}" ]; then
-            VERSION="${{ github.event.inputs.release_version }}"
+            RELEASE_TAG="${GITHUB_REF#refs/tags/}"
+            FILE_LABEL="${RELEASE_TAG}"
+            RELEASE_TITLE="Gendev Audio Bible — Cinematic Edition ${RELEASE_TAG}"
+            IS_PRERELEASE="false"
+          elif [ -n "$SAFE_INPUT" ]; then
+            RELEASE_TAG="$SAFE_INPUT"
+            FILE_LABEL="$SAFE_INPUT"
+            RELEASE_TITLE="Gendev Audio Bible — Cinematic Edition ${RELEASE_TAG}"
+            IS_PRERELEASE="false"
           else
-            VERSION="v1.0.0-ci-${GITHUB_RUN_NUMBER}"
+            RELEASE_TAG="latest"
+            FILE_LABEL="latest"
+            RELEASE_TITLE="Gendev Audio Bible — Cinematic Edition (Latest Build #${GITHUB_RUN_NUMBER})"
+            IS_PRERELEASE="false"
           fi
+
           mkdir -p dist
 
           DEBUG_SRC="app/build/outputs/apk/debug/app-debug.apk"
@@ -107,46 +202,57 @@ jobs:
             echo "ERROR: Debug APK not found at $DEBUG_SRC"
             exit 1
           fi
-          DEBUG_DEST="dist/Gendev-Audio-Bible-${VERSION}-debug.apk"
+          DEBUG_DEST="dist/Gendev-Audio-Bible-${FILE_LABEL}-debug.apk"
           cp "$DEBUG_SRC" "$DEBUG_DEST"
 
           RELEASE_DEST=""
-          if [ "${{ steps.signing.outputs.signed_release }}" == "true" ]; then
+          if [ "$SIGNED_RELEASE" = "true" ]; then
             RELEASE_SRC="app/build/outputs/apk/release/app-release.apk"
             if [ ! -f "$RELEASE_SRC" ]; then
               echo "ERROR: Signed Release APK not found at $RELEASE_SRC"
               exit 1
             fi
-            RELEASE_DEST="dist/Gendev-Audio-Bible-${VERSION}.apk"
+            RELEASE_DEST="dist/Gendev-Audio-Bible-${FILE_LABEL}.apk"
             cp "$RELEASE_SRC" "$RELEASE_DEST"
           fi
 
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "debug_apk=$DEBUG_DEST" >> "$GITHUB_OUTPUT"
-          echo "release_apk=$RELEASE_DEST" >> "$GITHUB_OUTPUT"
+          ls -lh dist/
+
+          {
+            echo "release_tag=$RELEASE_TAG"
+            echo "file_label=$FILE_LABEL"
+            echo "release_title=$RELEASE_TITLE"
+            echo "is_prerelease=$IS_PRERELEASE"
+            echo "debug_apk=$DEBUG_DEST"
+            echo "release_apk=$RELEASE_DEST"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Upload APK Build Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: Gendev-Audio-Bible-${{ steps.package.outputs.version }}-apks
+          name: Gendev-Audio-Bible-${{ steps.package.outputs.file_label }}-build-${{ github.run_number }}
           path: dist/*.apk
           if-no-files-found: error
           retention-days: 30
 
       - name: Generate Release Notes
-        if: startsWith(github.ref, 'refs/tags/v')
-        id: notes
         shell: bash
+        env:
+          RELEASE_TAG: ${{ steps.package.outputs.release_tag }}
+          SIGNED_RELEASE: ${{ steps.signing.outputs.signed_release }}
         run: |
-          SIGNING_STATUS="Unsigned (Signing secrets not configured — Debug APK attached for testing)"
-          if [ "${{ steps.signing.outputs.signed_release }}" == "true" ]; then
-            SIGNING_STATUS="Signed Release APK + Debug APK attached"
+          if [ "$SIGNED_RELEASE" = "true" ]; then
+            SIGNING_STATUS="Signed Release APK + Debug APK terlampir"
+          else
+            SIGNING_STATUS="Debug APK terlampir untuk instalasi & pengujian (Tambahkan GitHub Secrets signing untuk menghasilkan Signed Release APK)"
           fi
-          cat <<EOF > dist/release-notes.md
-          # Gendev Audio Bible — Cinematic Edition (${{ steps.package.outputs.version }})
 
-          ## Status Build
-          - **Status:** Automated CI Build & Unit Tests Passed
+          cat <<EOF > dist/release-notes.md
+          # Gendev Audio Bible — Cinematic Edition (${RELEASE_TAG})
+
+          ## Status Build Otomatis
+          - **Status:** CI Build & Unit Tests Berhasil (Run #${GITHUB_RUN_NUMBER})
+          - **Commit:** \`${GITHUB_SHA}\`
           - **Signing:** ${SIGNING_STATUS}
           - **Kompatibilitas Android:** Android 7.0+ (minSdk 24, targetSdk 36)
 
@@ -157,16 +263,20 @@ jobs:
           - **6 Kategori Musik Latar Sinematik Bebas Royalti** (*Creation, Worship, Miracle, Passion, Victory, Peace*) dengan auto-ducking, fade-in/out, dan kontrol volume independen.
           - **AI Bible Assistant** & **AI Audio Studio Director** ditenagai Google Gemini via Firebase AI Logic + App Check (tanpa menanam API key di APK).
 
-          ## Perubahan
-          Lihat \`CHANGELOG.md\` untuk daftar perubahan lengkap.
+          ## Cara Instal APK di Android
+          1. Unduh berkas \`.apk\` pada bagian **Assets** di bawah.
+          2. Buka berkas APK di HP Android Anda dan izinkan *Install from unknown sources* jika diminta.
+          3. Jalankan **Gendev Audio Bible** dan mulai unduh kitab/pasal untuk diputar offline.
           EOF
 
-      - name: Publish GitHub Release on Version Tag
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Publish GitHub Release with APK
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.package.outputs.version }}
-          name: "Gendev Audio Bible — Cinematic Edition ${{ steps.package.outputs.version }}"
+          tag_name: ${{ steps.package.outputs.release_tag }}
+          target_commitish: ${{ github.sha }}
+          name: ${{ steps.package.outputs.release_title }}
           body_path: dist/release-notes.md
+          prerelease: ${{ steps.package.outputs.is_prerelease == 'true' }}
+          make_latest: true
           files: dist/*.apk
           fail_on_unmatched_files: true

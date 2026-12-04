@@ -85,10 +85,10 @@ gradle :app:assembleRelease
 
 ## Otomatisasi GitHub Actions & Unduh APK dari Releases
 
-Workflow berada di `.github/workflows/android-release.yml` dan otomatis berjalan pada:
-- Push ke branch `main`
+Workflow berada di `.github/workflows/android-release.yml` dan otomatis menjalankan unit test, build APK, serta mempublikasikan berkas `.apk` langsung ke **GitHub Releases** pada:
+- Push ke branch `main` atau `master` (otomatis memperbarui release `latest`)
 - Pembuatan tag versi `v*` (contoh: `git tag v1.0.0 && git push origin v1.0.0`)
-- Pemicu manual via tab **Actions -> Run workflow**
+- Pemicu manual via tab **Actions -> Run workflow** (opsional mengisi label versi seperti `v1.0.0`)
 
 ### Mengaktifkan Signed Release APK di GitHub Secrets
 Tambahkan 3 secret berikut pada **Repository Settings -> Secrets and variables -> Actions**:
@@ -96,7 +96,7 @@ Tambahkan 3 secret berikut pada **Repository Settings -> Secrets and variables -
 - `ANDROID_STORE_PASSWORD`: password keystore
 - `ANDROID_KEY_PASSWORD`: password key alias `upload`
 
-Jika secret signing belum diisi, workflow tetap berhasil menjalankan unit test dan mengunggah **Debug APK** secara transparan tanpa memalsukan tanda tangan release.
+Jika secret signing belum diisi, workflow tetap berhasil menjalankan unit test dan mengunggah **Debug APK** langsung ke **GitHub Releases** serta **Actions Artifacts** secara transparan tanpa memalsukan tanda tangan release.
 
 ---
 
