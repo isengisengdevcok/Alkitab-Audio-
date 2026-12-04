@@ -320,7 +320,7 @@ fun SettingsScreen(
                 ) {
                     Text("Penyimpanan & Diagnostik Offline", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        text = "Teks tersinkron: $syncedChapterCount pasal • Audio tersimpan: ${GendevBibleViewModel.formatFileSize(totalAudioBytes)}",
+                        text = "66 Kitab ($syncedChapterCount pasal) & 6 Musik Latar Tertanam APK • Tanpa perlu unduh audio",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -341,7 +341,7 @@ fun SettingsScreen(
                                 .weight(1f)
                                 .height(48.dp)
                         ) {
-                            Text("Reset Skor Musik")
+                            Text("Bersihkan Cache")
                         }
                         OutlinedButton(
                             onClick = onRefreshDiagnostics,
@@ -386,7 +386,7 @@ fun SettingsScreen(
                         Text("Sumber Alkitab, Lisensi & Tentang Aplikasi", style = MaterialTheme.typography.titleMedium)
                     }
                     Text(
-                        text = "Gendev Audio Bible — Cinematic Edition v1.0.0",
+                        text = "Gendev Audio Bible — Cinematic Edition v1.1.0",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.secondary
@@ -394,9 +394,9 @@ fun SettingsScreen(
                     Text(
                         text = "• Spesifikasi & Skema API: sonnylazuardi/alkitab-api (Lisensi Kode: MIT).\n" +
                             "• Sumber Data Teks: Alkitab Mobile SABDA (alkitab.mobi — Yayasan Lembaga SABDA / YLSA).\n" +
-                            "• Hak Cipta Teks Terjemahan Baru (TB): © Lembaga Alkitab Indonesia (LAI) 1974. Lisensi open-source kode aplikasi TIDAK memberikan hak redistribusi massal teks Alkitab berhak cipta; teks disinkronkan langsung untuk pembacaan pribadi.\n" +
-                            "• Musik Latar: Dihasilkan secara prosedural lokal (100% orisinal & bebas royalti).\n" +
-                            "• Implementasi Teknis: Native Android (Kotlin, Jetpack Compose M3, Room SQLite, Media3 ExoPlayer MediaSessionService, Firebase AI Logic).",
+                            "• Hak Cipta Teks Terjemahan Baru (TB): © Lembaga Alkitab Indonesia (LAI) 1974.\n" +
+                            "• Suara & Musik Offline: Narator Android TTS Lokal (id-ID) real-time + 6 musik latar orkestra (.ogg) tertanam di APK tanpa download.\n" +
+                            "• Implementasi Teknis: Native Android (Kotlin, Jetpack Compose M3, Room SQLite, ExoPlayer, Firebase AI Logic).",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

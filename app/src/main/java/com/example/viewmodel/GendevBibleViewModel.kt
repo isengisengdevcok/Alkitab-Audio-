@@ -211,6 +211,7 @@ class GendevBibleViewModel(application: Application) : AndroidViewModel(applicat
     private val audioController = CinematicAudioController(
         context = application.applicationContext,
         musicSynthesizer = musicSynthesizer,
+        narrationEngine = narrationEngine,
         onChapterEnded = { bookAbbr, chapter ->
             handleAutoAdvance(bookAbbr, chapter)
         },
@@ -459,31 +460,57 @@ class GendevBibleViewModel(application: Application) : AndroidViewModel(applicat
 
     fun setStudioTempo(tempo: Float) {
         _studioTempo.value = tempo.coerceIn(0.65f, 1.35f)
+        syncLiveVoiceSettings()
     }
 
     fun setStudioPitch(pitch: Float) {
         _studioPitch.value = pitch.coerceIn(0.70f, 1.30f)
+        syncLiveVoiceSettings()
     }
 
     fun setStudioPauseMs(pauseMs: Long) {
         _studioPauseMs.value = pauseMs.coerceIn(300L, 2000L)
         viewModelScope.launch { preferences.updateInterVersePause(_studioPauseMs.value) }
+        syncLiveVoiceSettings()
     }
 
     fun setStudioMood(mood: CinematicMood) {
         _studioMood.value = mood
         viewModelScope.launch { preferences.updateSelectedMood(mood) }
+        if (playerState.value.isLoaded) {
+            audioController.setMood(if (settings.value.musicMuted) CinematicMood.NONE else mood)
+        }
     }
 
     fun selectNarrator(profile: NarratorProfile) {
         _studioPitch.value = profile.defaultPitch
         _studioTempo.value = profile.defaultRate
-        viewModelScope.launch { preferences.updateNarrator(profile) }
+        viewModelScope.launch {
+            preferences.updateNarrator(profile)
+            syncLiveVoiceSettings(narratorOverride = profile)
+        }
     }
 
     fun selectNarrationStyle(style: NarrationStyle) {
         _studioPauseMs.value = style.defaultPauseMs
-        viewModelScope.launch { preferences.updateNarrationStyle(style) }
+        viewModelScope.launch {
+            preferences.updateNarrationStyle(style)
+            syncLiveVoiceSettings(styleOverride = style)
+        }
+    }
+
+    private fun syncLiveVoiceSettings(
+        narratorOverride: NarratorProfile? = null,
+        styleOverride: NarrationStyle? = null
+    ) {
+        val s = settings.value
+        audioController.updateLiveVoiceConfig(
+            narrator = narratorOverride ?: s.narrator,
+            style = styleOverride ?: s.narrationStyle,
+            tempo = _studioTempo.value,
+            pitch = _studioPitch.value,
+            interVersePauseMs = _studioPauseMs.value
+        )
     }
 
     fun previewNarratorVoice() {
@@ -698,37 +725,63 @@ class GendevBibleViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    // ==================== CINEMATIC AUDIO PLAYER ====================
+    // ==================== INSTANT OFFLINE TTS & MUSIC PLAYER ====================
 
-    fun playOrGenerateChapter(book: BibleBook, chapter: Int, startVerse: Int = 1) {
+    fun playChapterNow(
+        book: BibleBook,
+        chapter: Int,
+        startVerse: Int = 1,
+        moodOverride: CinematicMood? = null
+    ) {
         viewModelScope.launch {
+            val validChapter = chapter.coerceIn(1, book.chapters)
             val s = settings.value
-            val existing = audioDao.getLatestAudioForChapter(s.translation, book.abbr, chapter)
-            if (existing != null && File(existing.filePath).exists()) {
-                playGeneratedAudio(existing, startVerse)
-            } else {
-                _studioBook.value = book
-                _studioChapter.value = chapter
-                _studioMood.value = book.defaultMood
-                postNotice("Membuat audio sinematik ${book.name} $chapter untuk pertama kali...")
-                generateChapterAudio(book = book, chapter = chapter, autoPlayAfter = true)
+            seedImportJob?.join()
+
+            val verses = ensureVersesForAudio(s.translation, book, validChapter, s.alkitabGraphQlUrl)
+            if (verses.isEmpty()) {
+                postNotice("Teks ${book.name} pasal $validChapter belum tersedia.")
+                return@launch
             }
+
+            _playerChapterVerses.value = verses
+            val chosenMood = when {
+                s.musicMuted -> CinematicMood.NONE
+                moodOverride != null -> moodOverride
+                _studioBook.value.abbr == book.abbr && _studioChapter.value == validChapter -> _studioMood.value
+                else -> book.defaultMood
+            }
+
+            audioController.playLiveChapter(
+                book = book,
+                chapter = validChapter,
+                translation = s.translation,
+                verses = verses,
+                narrator = s.narrator,
+                style = s.narrationStyle,
+                tempo = _studioTempo.value,
+                pitch = _studioPitch.value,
+                interVersePauseMs = _studioPauseMs.value,
+                mood = chosenMood,
+                startVerse = startVerse,
+                autoPlay = true
+            )
+            preferences.saveLastPosition(book.abbr, validChapter, startVerse, 0L)
         }
     }
 
-    fun playGeneratedAudio(audio: GeneratedAudioEntity, startVerse: Int = 1) {
-        viewModelScope.launch {
-            val verses = bibleRepository.getChapterVerses(audio.translation, audio.bookAbbr, audio.chapter)
-            _playerChapterVerses.value = verses
-            val mood = if (settings.value.musicMuted) CinematicMood.NONE
-            else CinematicMood.fromId(audio.musicMood)
-            audioController.loadAndPlayChapter(audio, mood = mood, startVerse = startVerse, autoPlay = true)
+    fun playOrGenerateChapter(book: BibleBook, chapter: Int, startVerse: Int = 1) {
+        playChapterNow(book = book, chapter = chapter, startVerse = startVerse)
+    }
 
-            // Smart Offline Auto-Prefetch: silently prepare the next chapter offline in background
-            if (settings.value.smartOfflinePrefetch) {
-                triggerSmartNextChapterPrefetch(audio.bookAbbr, audio.chapter)
-            }
-        }
+    fun playGeneratedAudio(audio: GeneratedAudioEntity, startVerse: Int = 1) {
+        val book = BibleCatalog.findByAbbr(audio.bookAbbr)
+        playChapterNow(
+            book = book,
+            chapter = audio.chapter,
+            startVerse = startVerse,
+            moodOverride = CinematicMood.fromId(audio.musicMood)
+        )
     }
 
     private fun triggerSmartNextChapterPrefetch(currentBookAbbr: String, currentChapter: Int) {
@@ -884,29 +937,19 @@ class GendevBibleViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun resumeLastListening() {
-        viewModelScope.launch {
-            val s = settings.value
-            val book = BibleCatalog.findByAbbr(s.lastBookAbbr)
-            val existing = audioDao.getLatestAudioForChapter(s.translation, book.abbr, s.lastChapter)
-            if (existing != null && File(existing.filePath).exists()) {
-                playGeneratedAudio(existing, startVerse = s.lastVerse)
-            } else {
-                playOrGenerateChapter(book, s.lastChapter, startVerse = s.lastVerse)
-            }
+        val current = playerState.value
+        if (current.isLoaded && !current.isPlaying) {
+            audioController.togglePlayPause()
+            return
         }
+        val s = settings.value
+        val book = BibleCatalog.findByAbbr(s.lastBookAbbr)
+        playChapterNow(book = book, chapter = s.lastChapter, startVerse = s.lastVerse)
     }
 
     private fun handleAutoAdvance(bookAbbr: String, chapter: Int) {
         val next = BibleCatalog.nextChapter(bookAbbr, chapter) ?: return
-        viewModelScope.launch {
-            val s = settings.value
-            val nextAudio = audioDao.getLatestAudioForChapter(s.translation, next.first.abbr, next.second)
-            if (nextAudio != null && File(nextAudio.filePath).exists()) {
-                playGeneratedAudio(nextAudio, startVerse = 1)
-            } else {
-                postNotice("Pasal selesai. Buat audio ${next.first.name} ${next.second} di Studio AI untuk pemutaran berlanjut.")
-            }
-        }
+        playChapterNow(book = next.first, chapter = next.second, startVerse = 1)
     }
 
     fun togglePlayPause() = audioController.togglePlayPause()

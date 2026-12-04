@@ -28,10 +28,11 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.DownloadForOffline
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shuffle
@@ -67,17 +68,16 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.audio.AudioPlayerState
 import com.example.data.local.BibleVerseEntity
-import com.example.data.local.GeneratedAudioEntity
 import com.example.data.local.SyncCheckpointEntity
 import com.example.data.local.UserSettings
 import com.example.data.repository.SyncProgressState
 import com.example.domain.BibleBook
 import com.example.domain.BibleCatalog
+import com.example.domain.CinematicMood
 import com.example.ui.components.CinematicSectionHeader
 import com.example.ui.components.StatusPillBadge
 import com.example.ui.theme.EmeraldOnline
 import com.example.ui.theme.LoraScriptureFamily
-import com.example.viewmodel.GendevBibleViewModel
 import java.util.Calendar
 
 private data class FeaturedPassage(
@@ -87,6 +87,13 @@ private data class FeaturedPassage(
     val moodTag: String
 )
 
+private data class MoodListeningPreset(
+    val mood: CinematicMood,
+    val bookAbbr: String,
+    val chapter: Int,
+    val label: String
+)
+
 @Composable
 fun HomeScreen(
     settings: UserSettings,
@@ -94,11 +101,11 @@ fun HomeScreen(
     playerState: AudioPlayerState,
     dailyVerse: BibleVerseEntity?,
     syncedChapterCount: Int,
-    generatedAudioList: List<GeneratedAudioEntity>,
     syncProgress: SyncProgressState,
     activeCheckpoint: SyncCheckpointEntity?,
     onShuffleDailyVerse: () -> Unit,
     onListenVerse: (BibleBook, Int, Int) -> Unit,
+    onListenWithMood: (BibleBook, Int, CinematicMood) -> Unit,
     onNotifyUser: (String) -> Unit,
     onOpenReader: (BibleBook, Int) -> Unit,
     onResumeListening: () -> Unit,
@@ -107,7 +114,6 @@ fun HomeScreen(
     onOpenAssistant: () -> Unit,
     onOpenLibrary: () -> Unit,
     onOpenSettings: () -> Unit,
-    onPlayAudio: (GeneratedAudioEntity) -> Unit,
     onResumeSync: () -> Unit
 ) {
     @Suppress("DEPRECATION")
@@ -231,7 +237,7 @@ fun HomeScreen(
                             color = MaterialTheme.colorScheme.onBackground
                         )
                         Text(
-                            text = "Narasi Sinematik Indonesia • Musik Film • 66 Kitab Offline",
+                            text = "TTS Lokal Indonesia • 6 Musik Tertanam • 66 Kitab Full Offline",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -442,7 +448,7 @@ fun HomeScreen(
             ) {
                 CinematicSectionHeader(
                     title = "Akses Cepat",
-                    subtitle = "$syncedChapterCount pasal offline • ${generatedAudioList.size} audio tersimpan"
+                    subtitle = "${syncedChapterCount.coerceAtLeast(BibleCatalog.totalChapters)} pasal teks & 6 musik sinematik siap 100% offline"
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -459,8 +465,8 @@ fun HomeScreen(
                             .testTag("home_tile_reader")
                     )
                     QuickFeatureTile(
-                        title = "AI Audio Studio",
-                        subtitle = "Suara Film & Musik",
+                        title = "Suara & Musik",
+                        subtitle = "Atur TTS & 6 Skor Film",
                         icon = Icons.Default.Mic,
                         tint = MaterialTheme.colorScheme.secondary,
                         onClick = onOpenStudio,
@@ -484,9 +490,9 @@ fun HomeScreen(
                             .testTag("home_tile_assistant")
                     )
                     QuickFeatureTile(
-                        title = "Pustaka Offline",
-                        subtitle = "${generatedAudioList.size} Audio Siap Putar",
-                        icon = Icons.Default.DownloadForOffline,
+                        title = "Pustaka 66 Kitab",
+                        subtitle = "Cari Ayat & Dengar TTS",
+                        icon = Icons.Default.LibraryMusic,
                         tint = EmeraldOnline,
                         onClick = onOpenLibrary,
                         modifier = Modifier
@@ -571,8 +577,18 @@ fun HomeScreen(
             }
         }
 
-        // 7. Downloaded Offline Audio Strip
+        // 7. Embedded Cinematic Background Scores (Instant 1-Tap Listen)
         item {
+            val moodPresets = remember {
+                listOf(
+                    MoodListeningPreset(CinematicMood.CREATION, "Kej", 1, "Kejadian 1"),
+                    MoodListeningPreset(CinematicMood.WORSHIP, "Mzm", 23, "Mazmur 23"),
+                    MoodListeningPreset(CinematicMood.MIRACLE, "Yoh", 2, "Yohanes 2"),
+                    MoodListeningPreset(CinematicMood.PASSION, "Yes", 53, "Yesaya 53"),
+                    MoodListeningPreset(CinematicMood.VICTORY, "Rm", 8, "Roma 8"),
+                    MoodListeningPreset(CinematicMood.PEACE, "Ams", 3, "Amsal 3")
+                )
+            }
             Column(
                 modifier = Modifier
                     .widthIn(max = 720.dp)
@@ -580,106 +596,80 @@ fun HomeScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 CinematicSectionHeader(
-                    title = "Audio Siap Offline",
-                    subtitle = "Putar kapan saja tanpa internet & saat layar terkunci",
-                    actionLabel = "Kelola",
-                    onActionClick = onOpenLibrary,
+                    title = "6 Musik Pengiring Tertanam APK",
+                    subtitle = "Ketuk tema suasana untuk langsung memutar TTS Lokal + musik film offline",
+                    actionLabel = "Atur Suara",
+                    onActionClick = onOpenStudio,
                     modifier = Modifier.padding(horizontal = 20.dp)
                 )
-                if (generatedAudioList.isEmpty()) {
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
-                        ),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
-                        shape = RoundedCornerShape(20.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(18.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(moodPresets, key = { it.mood.id }) { preset ->
+                        val book = BibleCatalog.findByAbbr(preset.bookAbbr)
+                        Card(
+                            onClick = { onListenWithMood(book, preset.chapter, preset.mood) },
+                            shape = RoundedCornerShape(20.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                            ),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+                            modifier = Modifier
+                                .width(218.dp)
+                                .testTag("home_mood_preset_${preset.mood.id}")
                         ) {
-                            Text(
-                                text = "Belum ada audio pasal tersimpan",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = "Buka AI Audio Studio atau tekan Putar Sinematik untuk menghasilkan narasi pasal pertama Anda ke perangkat.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            OutlinedButton(
-                                onClick = onOpenStudio,
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .height(48.dp)
-                                    .testTag("home_empty_open_studio")
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(Icons.Default.Mic, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text("Buka AI Audio Studio")
-                            }
-                        }
-                    }
-                } else {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 20.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        items(generatedAudioList.take(8), key = { it.id }) { audio ->
-                            Card(
-                                onClick = { onPlayAudio(audio) },
-                                shape = RoundedCornerShape(20.dp),
-                                colors = CardDefaults.cardColors(
-                                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-                                ),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
-                                modifier = Modifier.width(218.dp)
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
+                                    Text(
+                                        text = preset.mood.title,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f),
+                                        modifier = Modifier.size(34.dp)
                                     ) {
-                                        Text(
-                                            text = "${audio.bookName} ${audio.chapter}",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f),
-                                            modifier = Modifier.size(34.dp)
-                                        ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Icon(
-                                                    imageVector = Icons.Default.PlayArrow,
-                                                    contentDescription = "Putar",
-                                                    tint = MaterialTheme.colorScheme.secondary,
-                                                    modifier = Modifier.size(20.dp)
-                                                )
-                                            }
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Default.PlayArrow,
+                                                contentDescription = "Putar ${preset.mood.title}",
+                                                tint = MaterialTheme.colorScheme.secondary,
+                                                modifier = Modifier.size(20.dp)
+                                            )
                                         }
                                     }
-                                    Text(
-                                        text = "${audio.narratorName} • ${GendevBibleViewModel.formatDuration(audio.durationMs)}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                }
+                                Text(
+                                    text = "${preset.mood.subtitle} • ${preset.label}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.MusicNote,
+                                        contentDescription = null,
+                                        tint = EmeraldOnline,
+                                        modifier = Modifier.size(14.dp)
                                     )
                                     Text(
-                                        text = "Offline • ${GendevBibleViewModel.formatFileSize(audio.fileSizeBytes)}",
+                                        text = "Tertanam Full Offline",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = EmeraldOnline
                                     )

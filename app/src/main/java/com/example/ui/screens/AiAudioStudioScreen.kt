@@ -23,11 +23,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Memory
-import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Stop
@@ -38,8 +38,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
@@ -64,7 +62,6 @@ import com.example.R
 import com.example.ai.NarrationDirectionSheet
 import com.example.audio.LocalTtsDiagnostics
 import com.example.data.local.BibleVerseEntity
-import com.example.data.local.GeneratedAudioEntity
 import com.example.data.local.UserSettings
 import com.example.domain.AiOperationMode
 import com.example.domain.BibleBook
@@ -73,9 +70,9 @@ import com.example.domain.NarrationStyle
 import com.example.domain.NarratorProfile
 import com.example.ui.components.BookChapterPickerSheet
 import com.example.ui.components.CinematicSectionHeader
+import com.example.ui.components.StatusPillBadge
 import com.example.ui.theme.EmeraldOnline
 import com.example.ui.theme.LoraScriptureFamily
-import com.example.viewmodel.GendevBibleViewModel
 import com.example.viewmodel.StudioGenerationState
 
 @Composable
@@ -92,7 +89,6 @@ fun AiAudioStudioScreen(
     studioState: StudioGenerationState,
     directionSheet: NarrationDirectionSheet?,
     localDiagnostics: LocalTtsDiagnostics?,
-    generatedAudioList: List<GeneratedAudioEntity>,
     onSelectChapter: (BibleBook, Int) -> Unit,
     onSelectAiMode: (AiOperationMode) -> Unit,
     onSelectNarrator: (NarratorProfile) -> Unit,
@@ -105,10 +101,7 @@ fun AiAudioStudioScreen(
     onPreviewVoice: () -> Unit,
     onStopPreview: () -> Unit,
     onRequestGeminiDirection: () -> Unit,
-    onGenerateAudio: () -> Unit,
-    onGenerateBookBatchAudio: (BibleBook) -> Unit,
-    onPlayAudio: (GeneratedAudioEntity) -> Unit,
-    onDeleteAudio: (GeneratedAudioEntity) -> Unit
+    onPlayNowInstant: () -> Unit
 ) {
     var showPicker by remember { mutableStateOf(false) }
 
@@ -121,8 +114,7 @@ fun AiAudioStudioScreen(
         )
     }
 
-    val isBusy = studioState is StudioGenerationState.DirectingWithAi ||
-        studioState is StudioGenerationState.Synthesizing
+    val isBusy = studioState is StudioGenerationState.DirectingWithAi
 
     val centeredStudioModifier = Modifier
         .widthIn(max = 720.dp)
@@ -146,7 +138,7 @@ fun AiAudioStudioScreen(
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.img_studio_orchestra_1796354688554),
-                    contentDescription = "Banner AI Audio Studio",
+                    contentDescription = "Banner Studio Suara dan Musik",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -166,19 +158,20 @@ fun AiAudioStudioScreen(
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
-                        .padding(horizontal = 20.dp, vertical = 14.dp)
+                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        text = "GOOGLE AI & OFFLINE AUDIO STUDIO",
+                        text = "TTS LOKAL & MUSIK TERTANAM OFFLINE",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.secondary
                     )
                     Text(
-                        text = "Studio Produksi Narasi",
+                        text = "Studio Suara & Musik",
                         style = MaterialTheme.typography.headlineLarge
                     )
                     Text(
-                        text = "Narator TTS lokal Bahasa Indonesia dengan pelafalan profesional & vokal jernih, ditambah musik pengiring sinematik V3.",
+                        text = "Atur narator TTS lokal Bahasa Indonesia & pilih 6 musik pengiring sinematik yang tertanam 100% offline di APK — putar seketika tanpa unduh.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -186,12 +179,46 @@ fun AiAudioStudioScreen(
             }
         }
 
-        // Mode Switcher: Google AI vs Local AI
+        // Instant Zero-Download Status Banner + Mode Switcher
         item {
             Column(
                 modifier = centeredStudioModifier,
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                    ),
+                    border = BorderStroke(1.dp, EmeraldOnline.copy(alpha = 0.5f)),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.MusicNote,
+                            contentDescription = null,
+                            tint = EmeraldOnline,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "100% Offline Tanpa Download Audio",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = EmeraldOnline,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Suara TTS Lokal (id-ID) + 6 musik latar sinematik sudah tertanam di dalam APK dan siap diputar instan.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -223,7 +250,10 @@ fun AiAudioStudioScreen(
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = mode.subtitle,
+                                    text = if (mode == AiOperationMode.LOCAL_AI)
+                                        "Suara TTS lokal + 6 musik latar tertanam 100% offline."
+                                    else
+                                        "Saran suasana Gemini AI + suara TTS lokal instan.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 2,
@@ -234,40 +264,7 @@ fun AiAudioStudioScreen(
                     }
                 }
 
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
-                    ),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = if (settings.aiMode == AiOperationMode.GOOGLE_AI && isOnline) Icons.Default.AutoAwesome else Icons.Default.Memory,
-                            contentDescription = null,
-                            tint = if (settings.aiMode == AiOperationMode.GOOGLE_AI && isOnline) EmeraldOnline else MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Text(
-                            text = if (settings.aiMode == AiOperationMode.GOOGLE_AI && isOnline) {
-                                "Mesin Suara Aktif: Narator TTS Lokal Indonesia (Pelafalan Profesional & Vokal Jernih) • Arahan Musik Gemini AI Aktif"
-                            } else if (settings.aiMode == AiOperationMode.GOOGLE_AI) {
-                                "Mode Offline — Narator TTS Lokal Indonesia (Vokal Jernih) siap menyintesis audio kapan saja."
-                            } else {
-                                "Mode AI Lokal Aktif — TTS Lokal Indonesia 100% offline dengan mastering vokal jernih."
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (settings.aiMode == AiOperationMode.GOOGLE_AI && isOnline) EmeraldOnline else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                // Transparent Local AI Diagnostics Card when Local Mode selected
-                if (settings.aiMode == AiOperationMode.LOCAL_AI && localDiagnostics != null) {
+                if (localDiagnostics != null) {
                     Card(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
@@ -287,7 +284,7 @@ fun AiAudioStudioScreen(
                                     tint = MaterialTheme.colorScheme.secondary
                                 )
                                 Text(
-                                    text = "Diagnostik Perangkat & TTS Lokal Indonesia",
+                                    text = "Status Mesin Suara TTS Lokal Indonesia",
                                     style = MaterialTheme.typography.titleSmall
                                 )
                             }
@@ -297,7 +294,7 @@ fun AiAudioStudioScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                text = "RAM: ${localDiagnostics.totalRamMb} MB • Ruang Kosong: ${localDiagnostics.availableStorageMb} MB • Suara id-ID: ${localDiagnostics.indonesianVoiceCount} • Kompatibilitas Model Neural Eksternal (Piper/ONNX): ${if (localDiagnostics.localNeuralModelCompatible) "Memenuhi Syarat" else "RAM/Storage Terbatas"}",
+                                text = "Suara id-ID: ${localDiagnostics.indonesianVoiceCount} • Offline Siap: ${if (localDiagnostics.offlineIndonesianVoiceAvailable) "Ya" else "Default Sistem"} • Musik Tertanam: 6 Tema Film",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -324,8 +321,12 @@ fun AiAudioStudioScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
-                            Text("Target Pasal Produksi", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "Pasal yang Diputar",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
                             Text(
                                 text = "${studioBook.name} Pasal $studioChapter (${settings.translation.uppercase()})",
                                 style = MaterialTheme.typography.titleLarge
@@ -353,7 +354,7 @@ fun AiAudioStudioScreen(
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Text(
-                                    text = "Pratinjau Teks Asli (Tidak Pernah Diubah oleh AI):",
+                                    text = "Pratinjau Teks Asli (Dibacakan Langsung oleh TTS Lokal):",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = EmeraldOnline
                                 )
@@ -379,7 +380,10 @@ fun AiAudioStudioScreen(
                 modifier = centeredStudioModifier,
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                CinematicSectionHeader(title = "Pilih Narator Bahasa Indonesia")
+                CinematicSectionHeader(
+                    title = "Setelan Suara Narator",
+                    subtitle = "Perubahan langsung diterapkan saat pemutaran berjalan"
+                )
                 NarratorProfile.entries.forEach { narrator ->
                     val selected = settings.narrator == narrator
                     Card(
@@ -435,7 +439,7 @@ fun AiAudioStudioScreen(
             }
         }
 
-        // Narration Style, Sliders & Music Category
+        // Narration Style, Sliders & Embedded Music Selector
         item {
             Card(
                 modifier = centeredStudioModifier,
@@ -447,7 +451,7 @@ fun AiAudioStudioScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text("Gaya Narasi, Tempo, Intonasi & Jeda", style = MaterialTheme.typography.titleMedium)
+                    Text("Gaya Baca, Tempo, Intonasi & Musik Latar", style = MaterialTheme.typography.titleMedium)
 
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(NarrationStyle.entries) { style ->
@@ -476,7 +480,7 @@ fun AiAudioStudioScreen(
                         modifier = Modifier.testTag("studio_pitch_slider")
                     )
 
-                    Text("Jeda Antarayat: ${studioPauseMs} ms", style = MaterialTheme.typography.bodySmall)
+                    Text("Jeda Antarayat (Musik Mengalun): ${studioPauseMs} ms", style = MaterialTheme.typography.bodySmall)
                     Slider(
                         value = studioPauseMs.toFloat(),
                         onValueChange = { onSetPauseMs(it.toLong()) },
@@ -492,7 +496,19 @@ fun AiAudioStudioScreen(
                         modifier = Modifier.testTag("studio_volume_slider")
                     )
 
-                    Text("Musik Latar Sinematik", style = MaterialTheme.typography.titleSmall)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Musik Latar Sinematik (Tertanam APK)", style = MaterialTheme.typography.titleSmall)
+                        StatusPillBadge(
+                            label = "Offline Siap",
+                            icon = Icons.Default.MusicNote,
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.secondary
+                        )
+                    }
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(CinematicMood.entries) { mood ->
                             FilterChip(
@@ -523,23 +539,16 @@ fun AiAudioStudioScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "Arahan Sutradara Gemini AI (Terpisah dari Teks Alkitab)",
+                            text = "Arahan Gaya & Musik Gemini AI",
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.secondary
                         )
                         Text(directionSheet.emotionalArc, style = MaterialTheme.typography.bodySmall)
                         if (directionSheet.pronunciationNotes.isNotEmpty()) {
                             Text(
-                                text = "Pelafalan Nama Alkitab: " + directionSheet.pronunciationNotes.joinToString(" • "),
+                                text = "Catatan Pelafalan: " + directionSheet.pronunciationNotes.joinToString(" • "),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        if (directionSheet.audioRiskWarnings.isNotEmpty()) {
-                            Text(
-                                text = "Catatan Ritme Audio: " + directionSheet.audioRiskWarnings.joinToString(" • "),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.tertiary
                             )
                         }
                     }
@@ -547,16 +556,16 @@ fun AiAudioStudioScreen(
             }
         }
 
-        // Action Buttons (Gemini Direction, Voice Preview, Generate & Save WAV)
+        // Action Buttons (Preview, Optional Gemini Direction, Instant Play)
         item {
             Column(
                 modifier = centeredStudioModifier,
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                if (settings.aiMode == AiOperationMode.GOOGLE_AI) {
+                if (settings.aiMode == AiOperationMode.GOOGLE_AI && isOnline) {
                     OutlinedButton(
                         onClick = onRequestGeminiDirection,
-                        enabled = !isBusy && isOnline,
+                        enabled = !isBusy,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
@@ -564,10 +573,7 @@ fun AiAudioStudioScreen(
                     ) {
                         Icon(Icons.Default.AutoAwesome, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
-                        Text(
-                            if (isOnline) "Minta Arahan Gaya & Musik dari Gemini AI"
-                            else "Arahan Gemini Memerlukan Koneksi Internet"
-                        )
+                        Text("Sesuaikan Gaya & Musik Otomatis (Gemini AI)")
                     }
                 }
 
@@ -598,39 +604,26 @@ fun AiAudioStudioScreen(
                 }
 
                 Button(
-                    onClick = onGenerateAudio,
+                    onClick = onPlayNowInstant,
                     enabled = !isBusy,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.secondary,
                         contentColor = MaterialTheme.colorScheme.onSecondary
                     ),
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(54.dp)
-                        .testTag("studio_generate_audio_button")
+                        .height(56.dp)
+                        .testTag("studio_play_instant_button")
                 ) {
-                    Icon(Icons.Default.Mic, contentDescription = null)
+                    Icon(Icons.Default.Headphones, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = "Generate & Simpan Pasal Ini (${studioBook.abbr} $studioChapter)",
+                        text = "Putar ${studioBook.abbr} $studioChapter Sekarang (TTS + Musik Instan)",
                         fontWeight = FontWeight.Bold
                     )
                 }
 
-                OutlinedButton(
-                    onClick = { onGenerateBookBatchAudio(studioBook) },
-                    enabled = !isBusy,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("studio_generate_book_batch_button")
-                ) {
-                    Icon(Icons.Default.GraphicEq, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Unduh Audio Seluruh Kitab ${studioBook.name} (${studioBook.chapters} Pasal)")
-                }
-
-                // Live Generation State Card
                 when (studioState) {
                     is StudioGenerationState.DirectingWithAi -> {
                         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
@@ -651,59 +644,6 @@ fun AiAudioStudioScreen(
                         }
                     }
 
-                    is StudioGenerationState.Synthesizing -> {
-                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text(studioState.progress.phaseLabel, style = MaterialTheme.typography.titleSmall)
-                                LinearProgressIndicator(
-                                    progress = { studioState.progress.fraction },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    color = MaterialTheme.colorScheme.secondary
-                                )
-                            }
-                        }
-                    }
-
-                    is StudioGenerationState.Success -> {
-                        Card(
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
-                            )
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(14.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Audio Tersimpan: ${studioState.audio.bookName} ${studioState.audio.chapter}",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = EmeraldOnline
-                                    )
-                                    Text(
-                                        text = "${GendevBibleViewModel.formatDuration(studioState.audio.durationMs)} • ${GendevBibleViewModel.formatFileSize(studioState.audio.fileSizeBytes)}",
-                                        style = MaterialTheme.typography.bodySmall
-                                    )
-                                }
-                                Button(
-                                    onClick = { onPlayAudio(studioState.audio) },
-                                    modifier = Modifier.testTag("studio_play_generated_button")
-                                ) {
-                                    Icon(Icons.Default.PlayArrow, contentDescription = null)
-                                    Text("Putar")
-                                }
-                            }
-                        }
-                    }
-
                     is StudioGenerationState.Error -> {
                         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
                             Text(
@@ -715,89 +655,7 @@ fun AiAudioStudioScreen(
                         }
                     }
 
-                    StudioGenerationState.Idle -> Unit
-                }
-            }
-        }
-
-        // Generated Audio History
-        item {
-            CinematicSectionHeader(
-                title = "Riwayat Audio Studio",
-                subtitle = "${generatedAudioList.size} pasal siap diputar offline",
-                modifier = centeredStudioModifier
-            )
-        }
-
-        if (generatedAudioList.isEmpty()) {
-            item {
-                Card(
-                    modifier = centeredStudioModifier,
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
-                ) {
-                    Text(
-                        text = "Belum ada riwayat audio. Pilih kitab/pasal di atas lalu tekan Generate untuk mulai membuat koleksi audiobook Alkitab Anda.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(16.dp)
-                    )
-                }
-            }
-        } else {
-            items(generatedAudioList, key = { it.id }) { item ->
-                Card(
-                    modifier = centeredStudioModifier,
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "${item.bookName} Pasal ${item.chapter} (${item.translation.uppercase()})",
-                                style = MaterialTheme.typography.titleMedium
-                            )
-                            Text(
-                                text = "${item.narratorName} • ${item.narrationStyle} • ${item.musicMood}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "${GendevBibleViewModel.formatDuration(item.durationMs)} • ${GendevBibleViewModel.formatFileSize(item.fileSizeBytes)}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = EmeraldOnline
-                            )
-                        }
-                        IconButton(
-                            onClick = { onPlayAudio(item) },
-                            modifier = Modifier.size(48.dp)
-                        ) {
-                            Icon(
-                                Icons.Default.PlayArrow,
-                                contentDescription = "Putar audio",
-                                tint = MaterialTheme.colorScheme.secondary
-                            )
-                        }
-                        IconButton(
-                            onClick = { onDeleteAudio(item) },
-                            modifier = Modifier.size(48.dp)
-                        ) {
-                            Icon(
-                                Icons.Default.Delete,
-                                contentDescription = "Hapus audio",
-                                tint = MaterialTheme.colorScheme.error
-                            )
-                        }
-                    }
+                    else -> Unit
                 }
             }
         }

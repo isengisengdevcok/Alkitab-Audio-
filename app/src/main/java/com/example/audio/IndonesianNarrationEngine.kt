@@ -116,6 +116,14 @@ class IndonesianNarrationEngine(private val context: Context) {
                         if (langRes == TextToSpeech.LANG_MISSING_DATA || langRes == TextToSpeech.LANG_NOT_SUPPORTED) {
                             engine?.setLanguage(Locale.forLanguageTag("id"))
                         }
+                        runCatching {
+                            engine?.setAudioAttributes(
+                                android.media.AudioAttributes.Builder()
+                                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
+                                    .build()
+                            )
+                        }
                         tts = engine
                         isInitialized = true
                         if (cont.isActive) cont.resume(true)
@@ -187,6 +195,71 @@ class IndonesianNarrationEngine(private val context: Context) {
         return "$friendlyName • Vokal Jernih"
     }
 
+    suspend fun speakVerseAndAwait(
+        text: String,
+        narrator: NarratorProfile,
+        style: NarrationStyle,
+        tempo: Float,
+        pitch: Float,
+        volume: Float
+    ): Result<Unit> {
+        val ready = ensureInitialized()
+        val engine = tts
+        if (!ready || engine == null) {
+            return Result.failure(
+                IllegalStateException("Mesin suara bahasa Indonesia (TTS) tidak tersedia di perangkat ini.")
+            )
+        }
+        val spokenText = IndonesianPronunciationHelper.prepareSpokenScripture(text)
+        if (spokenText.isBlank()) return Result.success(Unit)
+
+        return withTimeout(90_000L) {
+            withContext(Dispatchers.Main) {
+                suspendCancellableCoroutine { cont ->
+                    val utteranceId = "live_${UUID.randomUUID()}"
+                    pendingUtterances[utteranceId] = cont
+                    cont.invokeOnCancellation {
+                        pendingUtterances.remove(utteranceId)
+                        runCatching { engine.stop() }
+                    }
+
+                    runCatching {
+                        configureVoice(engine, narrator, style, tempo, pitch)
+                        val params = Bundle().apply {
+                            putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volume.coerceIn(0.05f, 1.0f))
+                        }
+                        val status = engine.speak(spokenText, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
+                        if (status != TextToSpeech.SUCCESS) {
+                            pendingUtterances.remove(utteranceId)
+                            if (cont.isActive) {
+                                cont.resume(
+                                    Result.failure(
+                                        IllegalStateException("TTS gagal memutar suara (status=$status).")
+                                    )
+                                )
+                            }
+                        }
+                    }.onFailure { err ->
+                        pendingUtterances.remove(utteranceId)
+                        if (cont.isActive) {
+                            cont.resume(Result.failure(err))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun stopSpeaking() {
+        val activeKeys = pendingUtterances.keys.toList()
+        for (key in activeKeys) {
+            pendingUtterances.remove(key)?.let { cont ->
+                if (cont.isActive) cont.cancel()
+            }
+        }
+        runCatching { tts?.stop() }
+    }
+
     suspend fun previewVoice(
         sampleText: String,
         narrator: NarratorProfile,
@@ -221,7 +294,7 @@ class IndonesianNarrationEngine(private val context: Context) {
     }
 
     fun stopPreview() {
-        runCatching { tts?.stop() }
+        stopSpeaking()
     }
 
     /**

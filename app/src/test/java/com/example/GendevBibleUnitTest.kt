@@ -291,4 +291,60 @@ class GendevBibleUnitTest {
             assertTrue(shuffled in 0 until total)
         }
     }
+
+    @Test
+    fun allSixEmbeddedBackgroundMusicOggAssetsExistAndAreNonEmpty() {
+        val moods = com.example.domain.CinematicMood.entries.filter { it != com.example.domain.CinematicMood.NONE }
+        assertEquals(6, moods.size)
+        for (mood in moods) {
+            val assetFile = listOf(
+                File("src/main/assets/music/score_${mood.id}.ogg"),
+                File("app/src/main/assets/music/score_${mood.id}.ogg")
+            ).firstOrNull { it.exists() }
+            assertNotNull("Embedded score_${mood.id}.ogg must exist in assets/music", assetFile)
+            assertTrue("score_${mood.id}.ogg must be non-empty", assetFile!!.length() > 16_000L)
+        }
+    }
+
+    @Test
+    fun audioTimelineEstimatorComputesMonotonicTimestampsForLiveTts() {
+        val verses = listOf(
+            com.example.data.local.BibleVerseEntity(
+                translation = "tb",
+                bookAbbr = "Mzm",
+                bookName = "Mazmur",
+                chapter = 23,
+                sortOrder = 0,
+                verseNumber = 1,
+                type = "content",
+                content = "TUHAN adalah gembalaku, takkan kekurangan aku.",
+                sourceUrl = "local://tb/Mzm/23",
+                syncedAt = 0L
+            ),
+            com.example.data.local.BibleVerseEntity(
+                translation = "tb",
+                bookAbbr = "Mzm",
+                bookName = "Mazmur",
+                chapter = 23,
+                sortOrder = 1,
+                verseNumber = 2,
+                type = "content",
+                content = "Ia membaringkan aku di padang yang berumput hijau, Ia membimbing aku ke air yang tenang;",
+                sourceUrl = "local://tb/Mzm/23",
+                syncedAt = 0L
+            )
+        )
+        val (timestamps, totalMs) = com.example.audio.AudioTimelineEstimator.estimateChapterTimestamps(
+            verses = verses,
+            tempo = 0.95f,
+            style = com.example.domain.NarrationStyle.CINEMATIC,
+            interVersePauseMs = 850L
+        )
+        assertEquals(2, timestamps.size)
+        assertEquals(1, timestamps[0].verseNumber)
+        assertEquals(0L, timestamps[0].startMs)
+        assertTrue(timestamps[0].endMs >= 1_200L)
+        assertTrue(timestamps[1].startMs >= timestamps[0].endMs + 850L)
+        assertEquals(timestamps[1].endMs, totalMs)
+    }
 }

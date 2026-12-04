@@ -17,12 +17,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.DownloadForOffline
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.DownloadForOffline
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -90,10 +90,8 @@ fun GendevAudioBibleApp(viewModel: GendevBibleViewModel) {
     val currentChapterVerses by viewModel.currentChapterVerses.collectAsStateWithLifecycle()
     val playerChapterVerses by viewModel.playerChapterVerses.collectAsStateWithLifecycle()
     val syncedChapters by viewModel.syncedChapters.collectAsStateWithLifecycle()
-    val generatedAudioList by viewModel.generatedAudioList.collectAsStateWithLifecycle()
     val totalAudioBytes by viewModel.totalAudioBytes.collectAsStateWithLifecycle()
     val syncProgress by viewModel.syncProgress.collectAsStateWithLifecycle()
-    val audioBatchProgress by viewModel.audioBatchProgress.collectAsStateWithLifecycle()
     val activeCheckpoint by viewModel.activeCheckpoint.collectAsStateWithLifecycle()
     val offlineSearchResults by viewModel.offlineSearchResults.collectAsStateWithLifecycle()
     val dailyVerse by viewModel.dailyVerse.collectAsStateWithLifecycle()
@@ -136,9 +134,9 @@ fun GendevAudioBibleApp(viewModel: GendevBibleViewModel) {
         listOf(
             NavTabItem(AppRoutes.HOME, "Beranda", Icons.Filled.Home, Icons.Outlined.Home),
             NavTabItem(AppRoutes.READER, "Alkitab", Icons.AutoMirrored.Filled.MenuBook, Icons.AutoMirrored.Outlined.MenuBook),
-            NavTabItem(AppRoutes.STUDIO, "Studio", Icons.Filled.Mic, Icons.Outlined.Mic),
+            NavTabItem(AppRoutes.STUDIO, "Suara", Icons.Filled.Mic, Icons.Outlined.Mic),
             NavTabItem(AppRoutes.ASSISTANT, "Asisten", Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome),
-            NavTabItem(AppRoutes.LIBRARY, "Offline", Icons.Filled.DownloadForOffline, Icons.Outlined.DownloadForOffline)
+            NavTabItem(AppRoutes.LIBRARY, "Pustaka", Icons.Filled.LibraryMusic, Icons.Outlined.LibraryMusic)
         )
     }
 
@@ -151,14 +149,6 @@ fun GendevAudioBibleApp(viewModel: GendevBibleViewModel) {
             }
             launchSingleTop = true
             restoreState = true
-        }
-    }
-
-    val currentChapterAudio = remember(generatedAudioList, settings.translation, selectedBook, selectedChapter) {
-        generatedAudioList.firstOrNull {
-            it.translation == settings.translation &&
-                it.bookAbbr == selectedBook.abbr &&
-                it.chapter == selectedChapter
         }
     }
 
@@ -240,12 +230,15 @@ fun GendevAudioBibleApp(viewModel: GendevBibleViewModel) {
                                 playerState = playerState,
                                 dailyVerse = dailyVerse,
                                 syncedChapterCount = syncedChapters.size,
-                                generatedAudioList = generatedAudioList,
                                 syncProgress = syncProgress,
                                 activeCheckpoint = activeCheckpoint,
                                 onShuffleDailyVerse = viewModel::shuffleDailyVerse,
                                 onListenVerse = { book, chapter, verseNum ->
-                                    viewModel.playOrGenerateChapter(book, chapter, verseNum)
+                                    viewModel.playChapterNow(book, chapter, verseNum)
+                                    navController.navigate(AppRoutes.PLAYER)
+                                },
+                                onListenWithMood = { book, chapter, mood ->
+                                    viewModel.playChapterNow(book, chapter, startVerse = 1, moodOverride = mood)
                                     navController.navigate(AppRoutes.PLAYER)
                                 },
                                 onNotifyUser = viewModel::notifyUser,
@@ -262,10 +255,6 @@ fun GendevAudioBibleApp(viewModel: GendevBibleViewModel) {
                                 onOpenAssistant = { navigateTopLevel(AppRoutes.ASSISTANT) },
                                 onOpenLibrary = { navigateTopLevel(AppRoutes.LIBRARY) },
                                 onOpenSettings = { navController.navigate(AppRoutes.SETTINGS) },
-                                onPlayAudio = { audio ->
-                                    viewModel.playGeneratedAudio(audio)
-                                    navController.navigate(AppRoutes.PLAYER)
-                                },
                                 onResumeSync = viewModel::resumeActiveSync
                             )
                         }
@@ -277,15 +266,13 @@ fun GendevAudioBibleApp(viewModel: GendevBibleViewModel) {
                                 selectedChapter = selectedChapter,
                                 chapterLoadState = chapterLoadState,
                                 verses = currentChapterVerses,
-                                chapterAudio = currentChapterAudio,
                                 playerState = playerState,
                                 onSelectChapter = { book, ch -> viewModel.selectChapter(book, ch) },
                                 onRefreshChapter = {
                                     viewModel.loadChapter(selectedBook, selectedChapter, forceRefresh = true)
                                 },
-                                onDownloadBook = viewModel::downloadCurrentBook,
                                 onListenChapter = { startVerse ->
-                                    viewModel.playOrGenerateChapter(selectedBook, selectedChapter, startVerse)
+                                    viewModel.playChapterNow(selectedBook, selectedChapter, startVerse)
                                     navController.navigate(AppRoutes.PLAYER)
                                 },
                                 onOpenStudioForChapter = {
@@ -317,7 +304,6 @@ fun GendevAudioBibleApp(viewModel: GendevBibleViewModel) {
                                 studioState = studioState,
                                 directionSheet = directionSheet,
                                 localDiagnostics = localDiagnostics,
-                                generatedAudioList = generatedAudioList,
                                 onSelectChapter = { b, c ->
                                     viewModel.selectChapter(b, c)
                                     viewModel.selectStudioChapter(b, c)
@@ -333,16 +319,10 @@ fun GendevAudioBibleApp(viewModel: GendevBibleViewModel) {
                                 onPreviewVoice = viewModel::previewNarratorVoice,
                                 onStopPreview = viewModel::stopVoicePreview,
                                 onRequestGeminiDirection = viewModel::requestAiNarrationDirection,
-                                onGenerateAudio = { viewModel.generateChapterAudio() },
-                                onGenerateBookBatchAudio = { book ->
-                                    viewModel.startBookAudioBatchDownload(book)
-                                    navigateTopLevel(AppRoutes.LIBRARY)
-                                },
-                                onPlayAudio = { audio ->
-                                    viewModel.playGeneratedAudio(audio)
+                                onPlayNowInstant = {
+                                    viewModel.playChapterNow(studioBook, studioChapter, startVerse = 1, moodOverride = studioMood)
                                     navController.navigate(AppRoutes.PLAYER)
-                                },
-                                onDeleteAudio = viewModel::deleteGeneratedAudio
+                                }
                             )
                         }
 
@@ -361,36 +341,18 @@ fun GendevAudioBibleApp(viewModel: GendevBibleViewModel) {
 
                         composable(AppRoutes.LIBRARY) {
                             OfflineLibraryScreen(
-                                isOnline = isOnline,
-                                translation = settings.translation,
-                                smartOfflinePrefetch = settings.smartOfflinePrefetch,
+                                settings = settings,
                                 syncedChapters = syncedChapters,
-                                generatedAudioList = generatedAudioList,
-                                totalAudioBytes = totalAudioBytes,
-                                syncProgress = syncProgress,
-                                audioBatchProgress = audioBatchProgress,
-                                activeCheckpoint = activeCheckpoint,
-                                offlineSearchResults = offlineSearchResults,
-                                onToggleSmartPrefetch = viewModel::updateSmartOfflinePrefetch,
-                                onDownloadBookAudioBatch = viewModel::startBookAudioBatchDownload,
-                                onStartAiCuratedPack = viewModel::startAiCuratedOfflinePack,
-                                onCancelAudioBatch = viewModel::cancelAudioBatchDownload,
+                                searchResults = offlineSearchResults,
                                 onSearchOffline = viewModel::searchOfflineVerses,
-                                onDownloadBook = viewModel::downloadBook,
-                                onDownloadTestament = viewModel::downloadTestament,
-                                onDownloadFullBible = viewModel::downloadFullBible,
-                                onResumeSync = viewModel::resumeActiveSync,
-                                onPauseSync = viewModel::pauseSync,
-                                onPlayAudio = { audio ->
-                                    viewModel.playGeneratedAudio(audio)
-                                    navController.navigate(AppRoutes.PLAYER)
-                                },
-                                onDeleteAudio = viewModel::deleteGeneratedAudio,
-                                onOpenSyncedChapter = { book, ch ->
+                                onOpenReader = { book, ch ->
                                     viewModel.selectChapter(book, ch)
                                     navigateTopLevel(AppRoutes.READER)
                                 },
-                                onDeleteSyncedChapter = viewModel::deleteSyncedChapter
+                                onListenBookInstant = { book, ch, verseNum ->
+                                    viewModel.playChapterNow(book, ch, startVerse = verseNum)
+                                    navController.navigate(AppRoutes.PLAYER)
+                                }
                             )
                         }
 
@@ -399,6 +361,9 @@ fun GendevAudioBibleApp(viewModel: GendevBibleViewModel) {
                                 playerState = playerState,
                                 verses = playerChapterVerses.ifEmpty { currentChapterVerses },
                                 onBack = { navController.popBackStack() },
+                                onQuickPlaySample = {
+                                    viewModel.playChapterNow(selectedBook, selectedChapter, startVerse = 1)
+                                },
                                 onTogglePlayPause = viewModel::togglePlayPause,
                                 onSeekTo = viewModel::seekTo,
                                 onSeekToVerse = viewModel::seekToVerse,

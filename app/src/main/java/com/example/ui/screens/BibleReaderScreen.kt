@@ -23,14 +23,14 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CloudDone
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.TextDecrease
 import androidx.compose.material.icons.filled.TextIncrease
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -58,7 +58,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.audio.AudioPlayerState
 import com.example.data.local.BibleVerseEntity
-import com.example.data.local.GeneratedAudioEntity
 import com.example.data.local.UserSettings
 import com.example.domain.BibleBook
 import com.example.domain.BibleCatalog
@@ -67,7 +66,6 @@ import com.example.ui.components.StatusPillBadge
 import com.example.ui.theme.EmeraldOnline
 import com.example.ui.theme.LoraScriptureFamily
 import com.example.viewmodel.ChapterLoadState
-import com.example.viewmodel.GendevBibleViewModel
 
 @Composable
 fun BibleReaderScreen(
@@ -76,11 +74,9 @@ fun BibleReaderScreen(
     selectedChapter: Int,
     chapterLoadState: ChapterLoadState,
     verses: List<BibleVerseEntity>,
-    chapterAudio: GeneratedAudioEntity?,
     playerState: AudioPlayerState,
     onSelectChapter: (BibleBook, Int) -> Unit,
     onRefreshChapter: () -> Unit,
-    onDownloadBook: () -> Unit,
     onListenChapter: (Int) -> Unit,
     onOpenStudioForChapter: () -> Unit,
     onAskAssistantAboutVerse: (BibleVerseEntity) -> Unit,
@@ -172,18 +168,6 @@ fun BibleReaderScreen(
                         ) {
                             Icon(Icons.Default.TextIncrease, contentDescription = "Perbesar huruf")
                         }
-                        IconButton(
-                            onClick = onDownloadBook,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("reader_download_book_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Download,
-                                contentDescription = "Unduh satu kitab ke SQLite lokal",
-                                tint = MaterialTheme.colorScheme.secondary
-                            )
-                        }
                     }
                 }
 
@@ -206,12 +190,12 @@ fun BibleReaderScreen(
                             .testTag("reader_listen_button")
                     ) {
                         Icon(
-                            imageVector = if (chapterAudio != null) Icons.Default.PlayArrow else Icons.Default.Headphones,
+                            imageVector = if (isCurrentChapterPlaying && playerState.isPlaying) Icons.Default.PlayArrow else Icons.Default.Headphones,
                             contentDescription = null
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            text = if (chapterAudio != null) "Putar Audio Offline" else "Dengarkan Pasal",
+                            text = if (isCurrentChapterPlaying && playerState.isPlaying) "Sedang Diputar (TTS)" else "Dengar Pasal (TTS Instan)",
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -223,12 +207,12 @@ fun BibleReaderScreen(
                             .testTag("reader_download_audio_button")
                     ) {
                         Icon(
-                            imageVector = if (chapterAudio != null) Icons.Default.DownloadDone else Icons.Default.Download,
+                            imageVector = Icons.Default.Tune,
                             contentDescription = null,
-                            tint = if (chapterAudio != null) EmeraldOnline else MaterialTheme.colorScheme.primary
+                            tint = MaterialTheme.colorScheme.secondary
                         )
                         Spacer(Modifier.width(6.dp))
-                        Text(if (chapterAudio != null) "Tersimpan" else "Studio Audio")
+                        Text("Suara & Musik")
                     }
                 }
             }
@@ -317,19 +301,17 @@ fun BibleReaderScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             StatusPillBadge(
-                                label = "Teks Offline SQLite",
+                                label = "66 Kitab Offline SQLite",
                                 icon = Icons.Default.CloudDone,
                                 containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
                                 contentColor = EmeraldOnline
                             )
-                            if (chapterAudio != null) {
-                                StatusPillBadge(
-                                    label = "Audio ${GendevBibleViewModel.formatFileSize(chapterAudio.fileSizeBytes)}",
-                                    icon = Icons.Default.DownloadDone,
-                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.secondary
-                                )
-                            }
+                            StatusPillBadge(
+                                label = "TTS Lokal + Musik Tertanam",
+                                icon = Icons.Default.MusicNote,
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                contentColor = MaterialTheme.colorScheme.secondary
+                            )
                         }
                     }
 

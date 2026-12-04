@@ -5,16 +5,16 @@ All notable changes to **Gendev Audio Bible — Cinematic Edition** will be docu
 ## [1.1.0] - 2026-12-04
 
 ### Added
-- **Embedded 66 Books (1,189 Chapters / 31,084 Verses):** Bundled compressed `assets/bible_seed.json.gz` (TB) imported automatically into local Room SQLite on first launch so users only need to download per-book audio.
-- **Indonesian Vocal Clarity Mastering & Pronunciation (`IndonesianPronunciationHelper` + `WavAudioMerger`):** Spoken-only normalization (`ALLAH` → `Allah`, `TUHAN` → `Tuhan`, `HALELUYA` → `Haleluya`, natural pause normalization for quotes/dashes/ellipses) paired with a ~90 Hz high-pass rumble cleanup and ~3 kHz vocal presence clarity filter with soft-knee limiting while keeping stored SQLite Scripture verbatim.
-- **Daily Random Verse (`DailyRandomVerseCard`):** New editorial card on `HomeScreen` featuring a deterministic daily Scripture verse from local SQLite, manual **Acak** shuffle, **Salin** clipboard copy, **Dengar Ayat**, and **Baca Pasal** actions.
-- **Background Book Audio & Sleep Timer:** Foreground service (`BookAudioDownloadService`) for 1-tap full-book offline audio download and `SleepTimerMode` (5–60 min / end-of-chapter fade-out & auto-close).
-- **Automated CI Release & Signing Workflows:** Dual Debug + Release APK builds in `.github/workflows/android-release.yml`, automated signing setup workflow (`.github/workflows/auto-setup-release-signing.yml`), and AI showcase updater (`.github/workflows/ai-docs-showcase.yml`).
+- **100% Full Offline Zero-Download Audio Architecture (`speakVerseAndAwait` + `playLiveChapter`):** Playback starts instantaneously (<100 ms) via real-time offline Indonesian `TextToSpeech` verse-by-verse narration paired with `PARTIAL_WAKE_LOCK` and `AudioManager` focus — eliminating slow audio downloads and chapter WAV synthesis waits.
+- **6 Embedded Orchestral Background Scores in APK (`assets/music/score_*.ogg`):** Pre-rendered stereo Ogg Vorbis scores (`creation`, `worship`, `miracle`, `passion`, `victory`, `peace`; ~632 KB total) bundled inside the APK for zero-latency `ExoPlayer` looping and real-time auto-ducking.
+- **Embedded 66 Books (1,189 Chapters / 31,084 Verses):** Bundled compressed `assets/bible_seed.json.gz` (TB) imported automatically into local Room SQLite on first launch.
+- **Indonesian Vocal Clarity & Pronunciation (`IndonesianPronunciationHelper`):** Spoken-only normalization (`ALLAH` → `Allah`, `TUHAN` → `Tuhan`, `HALELUYA` → `Haleluya`, natural pause normalization for quotes/dashes/ellipses) while keeping stored SQLite Scripture verbatim.
+- **Daily Random Verse (`DailyRandomVerseCard`):** Editorial card on `HomeScreen` featuring a deterministic daily Scripture verse from local SQLite, manual **Acak** shuffle, **Salin** clipboard copy, **Dengar Ayat**, and **Baca Pasal** actions.
+- **Sleep Timer (`SleepTimerMode`):** 5–60 min / end-of-chapter fade-out & auto-close timer.
 
 ### Fixed & Changed
-- **Restored Local Indonesian TTS Engine (`IndonesianNarrationEngine`):** Switched primary narration back to reliable offline Android Indonesian `TextToSpeech` with offline high-quality voice prioritization for **Daniel** & **Ruth**, while retaining **Gemini AI** for optional narration/music direction & Scripture Q&A.
-- **Studio V3 Background Music Stability (`CinematicMusicSynthesizer` + `CinematicAudioController`):** Resolved background music playback errors by adding `Mutex` serialization, serialized `prepareMusicJob` handling, strict RIFF/WAVE header + byte-length verification (`score_v3_*.wav` auto-wiping broken `score_v1_*`/`score_v2_*` files), and `ExoPlayer` `PlaybackException` self-recovery.
-- **Modernized Bento UI & Adaptive Layout:** Refined card hierarchy, `20.dp`/`22.dp` rounded surfaces, balanced 3-metric storage tiles in `OfflineLibraryScreen`, `widthIn` adaptive max widths, and `Icons.AutoMirrored.*` navigation/reader icons.
+- **Zero-Download Voice Studio & Pustaka 66 Kitab:** Refocused `AiAudioStudioScreen` into *Studio Suara & Musik* (live voice selection, tempo, pitch, pause, narrator volume, embedded music themes, voice preview, and instant play) and `OfflineLibraryScreen` into *Pustaka 66 Kitab Offline* (full-text search + 1-tap Read/Listen for all 66 books).
+- **Modernized Bento UI & Adaptive Layout:** Refined card hierarchy, `20.dp`/`22.dp` rounded surfaces, `widthIn` adaptive max widths, and `Icons.AutoMirrored.*` navigation/reader icons.
 
 ## [1.0.0] - 2026-12-03
 

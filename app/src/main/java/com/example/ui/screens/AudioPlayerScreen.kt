@@ -79,6 +79,7 @@ fun AudioPlayerScreen(
     playerState: AudioPlayerState,
     verses: List<BibleVerseEntity>,
     onBack: () -> Unit,
+    onQuickPlaySample: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onSeekTo: (Long) -> Unit,
     onSeekToVerse: (Int) -> Unit,
@@ -158,7 +159,7 @@ fun AudioPlayerScreen(
                         text = if (playerState.isLoaded) {
                             "${playerState.bookName} ${playerState.chapter} • ${playerState.translation.uppercase()}"
                         } else {
-                            "Belum Ada Audio Aktif"
+                            "Siap Putar TTS Instan"
                         },
                         style = MaterialTheme.typography.titleMedium
                     )
@@ -171,7 +172,7 @@ fun AudioPlayerScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Mic,
-                        contentDescription = "Buka AI Audio Studio",
+                        contentDescription = "Setelan Suara dan Musik",
                         tint = MaterialTheme.colorScheme.secondary
                     )
                 }
@@ -199,23 +200,29 @@ fun AudioPlayerScreen(
                             modifier = Modifier.size(48.dp)
                         )
                         Text(
-                            text = "Siap Memutar Audio Sinematik",
+                            text = "Pemutar Audio Full Offline",
                             style = MaterialTheme.typography.headlineSmall,
                             textAlign = TextAlign.Center
                         )
                         Text(
-                            text = "Pilih pasal dari pembaca Alkitab atau buat audio sinematik baru di AI Audio Studio untuk mendengarkan secara offline dengan musik latar & kontrol layar kunci.",
+                            text = "Tidak perlu unduh file audio. Tekan tombol di bawah untuk langsung mendengarkan TTS Lokal Indonesia disertai musik pengiring sinematik yang tertanam di APK.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
                         )
                         Button(
-                            onClick = onOpenStudio,
+                            onClick = onQuickPlaySample,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.secondary,
+                                contentColor = MaterialTheme.colorScheme.onSecondary
+                            ),
                             modifier = Modifier
                                 .height(48.dp)
-                                .testTag("player_empty_open_studio")
+                                .testTag("player_empty_quick_play")
                         ) {
-                            Text("Buka AI Audio Studio")
+                            Icon(Icons.Default.PlayArrow, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Putar Sekarang (TTS + Musik)", fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -251,7 +258,7 @@ fun AudioPlayerScreen(
                                 label = if (playerState.isMusicDuckingActive && !playerState.musicMuted) {
                                     "Auto-Ducking Aktif"
                                 } else {
-                                    "Latar: ${playerState.mood.title}"
+                                    "Musik: ${playerState.mood.title}"
                                 },
                                 icon = Icons.Default.MusicNote,
                                 containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
@@ -278,7 +285,7 @@ fun AudioPlayerScreen(
                         )
 
                         Text(
-                            text = "${playerState.narratorName} • Media3 Background Playback Aktif",
+                            text = "${playerState.narratorName} • TTS Lokal & Musik Tertanam 100% Offline",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
