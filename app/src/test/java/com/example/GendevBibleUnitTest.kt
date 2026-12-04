@@ -249,4 +249,24 @@ class GendevBibleUnitTest {
             assertTrue("Mood ${mood.id} should never clip above 0.98", maxAbs <= 0.98f)
         }
     }
+
+    @Test
+    fun dailyVerseOffsetIsDeterministicPerDayAndBoundedWhenRandomized() {
+        val total = 15_000
+        val dayOneA = com.example.data.repository.BibleRepository.computeVerseOffset(total, daySeed = 2026L * 400L + 10L, randomize = false)
+        val dayOneB = com.example.data.repository.BibleRepository.computeVerseOffset(total, daySeed = 2026L * 400L + 10L, randomize = false)
+        val dayTwo = com.example.data.repository.BibleRepository.computeVerseOffset(total, daySeed = 2026L * 400L + 11L, randomize = false)
+
+        assertEquals(dayOneA, dayOneB)
+        assertTrue(dayOneA in 0 until total)
+        assertTrue(dayTwo in 0 until total)
+        assertTrue(dayOneA != dayTwo)
+
+        assertEquals(0, com.example.data.repository.BibleRepository.computeVerseOffset(1, daySeed = 99L, randomize = false))
+
+        repeat(20) {
+            val shuffled = com.example.data.repository.BibleRepository.computeVerseOffset(total, daySeed = 0L, randomize = true)
+            assertTrue(shuffled in 0 until total)
+        }
+    }
 }

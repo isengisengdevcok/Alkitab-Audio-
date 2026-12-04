@@ -15,12 +15,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.GraphicEq
@@ -122,12 +124,18 @@ fun AiAudioStudioScreen(
     val isBusy = studioState is StudioGenerationState.DirectingWithAi ||
         studioState is StudioGenerationState.Synthesizing
 
+    val centeredStudioModifier = Modifier
+        .widthIn(max = 720.dp)
+        .fillMaxWidth()
+        .padding(horizontal = 20.dp)
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .testTag("ai_audio_studio_screen"),
+        horizontalAlignment = Alignment.CenterHorizontally,
         contentPadding = PaddingValues(bottom = 130.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         // Studio Hero Header
         item {
@@ -181,7 +189,7 @@ fun AiAudioStudioScreen(
         // Mode Switcher: Google AI vs Local AI
         item {
             Column(
-                modifier = Modifier.padding(horizontal = 20.dp),
+                modifier = centeredStudioModifier,
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(
@@ -195,7 +203,7 @@ fun AiAudioStudioScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("studio_mode_${mode.id}"),
-                            shape = RoundedCornerShape(16.dp),
+                            shape = RoundedCornerShape(18.dp),
                             colors = CardDefaults.cardColors(
                                 containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer
                                 else MaterialTheme.colorScheme.surfaceVariant
@@ -206,7 +214,7 @@ fun AiAudioStudioScreen(
                             )
                         ) {
                             Column(
-                                modifier = Modifier.padding(12.dp),
+                                modifier = Modifier.padding(14.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Text(
@@ -228,29 +236,42 @@ fun AiAudioStudioScreen(
 
                 Card(
                     colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
                     ),
-                    shape = RoundedCornerShape(14.dp)
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+                    shape = RoundedCornerShape(16.dp)
                 ) {
-                    Text(
-                        text = if (settings.aiMode == AiOperationMode.GOOGLE_AI && isOnline) {
-                            "Mesin Suara Aktif: Suara Film Gemini AI (gemini-3.8-flash-tts) + Pelafalan 'Allah' Indonesia Jernih • Cadangan TTS Offline Siap"
-                        } else if (settings.aiMode == AiOperationMode.GOOGLE_AI) {
-                            "Sedang Offline — otomatis beralih ke Cadangan TTS Lokal Indonesia agar tetap bisa membuat audio."
-                        } else {
-                            "Mode AI Lokal Aktif — menyintesis suara menggunakan mesin TTS offline di perangkat."
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (settings.aiMode == AiOperationMode.GOOGLE_AI && isOnline) EmeraldOnline else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = if (settings.aiMode == AiOperationMode.GOOGLE_AI && isOnline) Icons.Default.AutoAwesome else Icons.Default.Memory,
+                            contentDescription = null,
+                            tint = if (settings.aiMode == AiOperationMode.GOOGLE_AI && isOnline) EmeraldOnline else MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = if (settings.aiMode == AiOperationMode.GOOGLE_AI && isOnline) {
+                                "Mesin Suara Aktif: Suara Film Gemini AI (gemini-3.8-flash-tts) + Pelafalan 'Allah' Indonesia Jernih • Cadangan TTS Offline Siap"
+                            } else if (settings.aiMode == AiOperationMode.GOOGLE_AI) {
+                                "Sedang Offline — otomatis beralih ke Cadangan TTS Lokal Indonesia agar tetap bisa membuat audio."
+                            } else {
+                                "Mode AI Lokal Aktif — menyintesis suara menggunakan mesin TTS offline di perangkat."
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (settings.aiMode == AiOperationMode.GOOGLE_AI && isOnline) EmeraldOnline else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
 
                 // Transparent Local AI Diagnostics Card when Local Mode selected
                 if (settings.aiMode == AiOperationMode.LOCAL_AI && localDiagnostics != null) {
                     Card(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                        shape = RoundedCornerShape(16.dp)
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
+                        shape = RoundedCornerShape(18.dp)
                     ) {
                         Column(
                             modifier = Modifier.padding(14.dp),
@@ -289,11 +310,10 @@ fun AiAudioStudioScreen(
         // Target Chapter Selection + Verbatim Preview
         item {
             Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                modifier = centeredStudioModifier,
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -356,7 +376,7 @@ fun AiAudioStudioScreen(
         // Narrator Selection (Male Daniel & Female Ruth)
         item {
             Column(
-                modifier = Modifier.padding(horizontal = 20.dp),
+                modifier = centeredStudioModifier,
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 CinematicSectionHeader(title = "Pilih Narator Bahasa Indonesia")
@@ -364,7 +384,7 @@ fun AiAudioStudioScreen(
                     val selected = settings.narrator == narrator
                     Card(
                         onClick = { onSelectNarrator(narrator) },
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(18.dp),
                         colors = CardDefaults.cardColors(
                             containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
                             else MaterialTheme.colorScheme.surfaceVariant
@@ -401,6 +421,14 @@ fun AiAudioStudioScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
+                            if (selected) {
+                                Icon(
+                                    imageVector = Icons.Default.CheckCircle,
+                                    contentDescription = "Narator dipilih",
+                                    tint = MaterialTheme.colorScheme.secondary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -410,11 +438,10 @@ fun AiAudioStudioScreen(
         // Narration Style, Sliders & Music Category
         item {
             Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
+                modifier = centeredStudioModifier,
                 shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -484,10 +511,8 @@ fun AiAudioStudioScreen(
         if (directionSheet != null) {
             item {
                 Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp),
-                    shape = RoundedCornerShape(18.dp),
+                    modifier = centeredStudioModifier,
+                    shape = RoundedCornerShape(20.dp),
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
                     ),
@@ -525,9 +550,7 @@ fun AiAudioStudioScreen(
         // Action Buttons (Gemini Direction, Voice Preview, Generate & Save WAV)
         item {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
+                modifier = centeredStudioModifier,
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 if (settings.aiMode == AiOperationMode.GOOGLE_AI) {
@@ -702,27 +725,33 @@ fun AiAudioStudioScreen(
             CinematicSectionHeader(
                 title = "Riwayat Audio Studio",
                 subtitle = "${generatedAudioList.size} pasal siap diputar offline",
-                modifier = Modifier.padding(horizontal = 20.dp)
+                modifier = centeredStudioModifier
             )
         }
 
         if (generatedAudioList.isEmpty()) {
             item {
-                Text(
-                    text = "Belum ada riwayat audio. Pilih kitab/pasal di atas lalu tekan Generate untuk mulai membuat koleksi audiobook Alkitab Anda.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 20.dp)
-                )
+                Card(
+                    modifier = centeredStudioModifier,
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                ) {
+                    Text(
+                        text = "Belum ada riwayat audio. Pilih kitab/pasal di atas lalu tekan Generate untuk mulai membuat koleksi audiobook Alkitab Anda.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(16.dp)
+                    )
+                }
             }
         } else {
             items(generatedAudioList, key = { it.id }) { item ->
                 Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                    modifier = centeredStudioModifier,
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
                 ) {
                     Row(
                         modifier = Modifier

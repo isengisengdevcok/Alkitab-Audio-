@@ -68,6 +68,50 @@ class BibleRepository(
     suspend fun searchOffline(translation: String, query: String): List<BibleVerseEntity> =
         bibleDao.searchVersesOffline(translation, query)
 
+    suspend fun getDailyOrRandomVerse(
+        translation: String,
+        randomize: Boolean = false,
+        daySeed: Long = defaultCalendarDaySeed()
+    ): BibleVerseEntity? {
+        val curatedCount = bibleDao.countDevotionalVerses(translation)
+        if (curatedCount > 0) {
+            val offset = computeVerseOffset(curatedCount, daySeed, randomize)
+            return bibleDao.getDevotionalVerseAt(translation, offset)
+        }
+        val allCount = bibleDao.countAllContentVerses(translation)
+        if (allCount > 0) {
+            val offset = computeVerseOffset(allCount, daySeed, randomize)
+            return bibleDao.getContentVerseAt(translation, offset)
+        }
+        // Fall back to embedded 'tb' if selected secondary translation isn't cached yet
+        if (!translation.equals("tb", ignoreCase = true)) {
+            val tbCurated = bibleDao.countDevotionalVerses("tb")
+            if (tbCurated > 0) {
+                return bibleDao.getDevotionalVerseAt("tb", computeVerseOffset(tbCurated, daySeed, randomize))
+            }
+        }
+        return null
+    }
+
+    companion object {
+        fun defaultCalendarDaySeed(): Long {
+            val cal = java.util.Calendar.getInstance()
+            val year = cal.get(java.util.Calendar.YEAR).toLong()
+            val day = cal.get(java.util.Calendar.DAY_OF_YEAR).toLong()
+            return year * 400L + day
+        }
+
+        fun computeVerseOffset(totalCount: Int, daySeed: Long, randomize: Boolean): Int {
+            if (totalCount <= 1) return 0
+            if (randomize) {
+                return kotlin.random.Random.nextInt(totalCount)
+            }
+            // Deterministic multiplicative hash across calendar days so daily verse spans whole Bible
+            val mixed = ((daySeed * 2654435761L) xor (daySeed ushr 16)) and 0x7FFFFFFFL
+            return (mixed % totalCount.toLong()).toInt().coerceIn(0, totalCount - 1)
+        }
+    }
+
     suspend fun isChapterSynced(translation: String, bookAbbr: String, chapter: Int): Boolean =
         bibleDao.isChapterSynced("$translation:$bookAbbr:$chapter")
 

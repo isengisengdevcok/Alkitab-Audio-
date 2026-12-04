@@ -1,6 +1,6 @@
 # Gendev Audio Bible — AI Feature & Screenshot Showcase
 
-> Diperbarui otomatis pada **2026-12-04 08:19 UTC** melalui mode **Codebase Auto-Scan**.
+> Diperbarui otomatis pada **2026-12-04 08:29 UTC** melalui mode **Codebase Auto-Scan**.
 
 ## Ringkasan Fitur Terkini
 
@@ -32,11 +32,4 @@
 - `.audio.BookAudioDownloadService` (`foregroundServiceType="dataSync"`)
 
 ## Riwayat Pembaruan Terbaru
-- 4b9686e feat(audio): upgrade cinematic engine and narration (2026-12-04)
-- 37ba6ec feat(ci): add workflow for automatic signing secret setup (2026-12-04)
-- dc5f242 docs(ai): auto-update APK feature showcase & screenshots [skip ci] (2026-12-04)
-- c21d3e8 feat: implement batched Bible data seeding (2026-12-04)
-- b94fbed docs(ai): auto-update APK feature showcase & screenshots [skip ci] (2026-12-04)
-- 13df332 feat: implement download service and persistence (2026-12-04)
-- 2c7ce38 ci: update Android release workflow and documentation (2026-12-04)
-- a9d2cdc feat: initialize project architecture and media (2026-12-04)
+- Initial release

@@ -15,22 +15,26 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DownloadForOffline
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Headphones
-import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -51,13 +55,18 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.audio.AudioPlayerState
+import com.example.data.local.BibleVerseEntity
 import com.example.data.local.GeneratedAudioEntity
 import com.example.data.local.SyncCheckpointEntity
 import com.example.data.local.UserSettings
@@ -67,6 +76,7 @@ import com.example.domain.BibleCatalog
 import com.example.ui.components.CinematicSectionHeader
 import com.example.ui.components.StatusPillBadge
 import com.example.ui.theme.EmeraldOnline
+import com.example.ui.theme.LoraScriptureFamily
 import com.example.viewmodel.GendevBibleViewModel
 import java.util.Calendar
 
@@ -82,10 +92,14 @@ fun HomeScreen(
     settings: UserSettings,
     isOnline: Boolean,
     playerState: AudioPlayerState,
+    dailyVerse: BibleVerseEntity?,
     syncedChapterCount: Int,
     generatedAudioList: List<GeneratedAudioEntity>,
     syncProgress: SyncProgressState,
     activeCheckpoint: SyncCheckpointEntity?,
+    onShuffleDailyVerse: () -> Unit,
+    onListenVerse: (BibleBook, Int, Int) -> Unit,
+    onNotifyUser: (String) -> Unit,
     onOpenReader: (BibleBook, Int) -> Unit,
     onResumeListening: () -> Unit,
     onOpenPlayer: () -> Unit,
@@ -96,6 +110,9 @@ fun HomeScreen(
     onPlayAudio: (GeneratedAudioEntity) -> Unit,
     onResumeSync: () -> Unit
 ) {
+    @Suppress("DEPRECATION")
+    val clipboardManager = LocalClipboardManager.current
+
     val greeting = remember {
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         when (hour) {
@@ -122,19 +139,25 @@ fun HomeScreen(
         )
     }
 
+    val centeredContentModifier = Modifier
+        .widthIn(max = 720.dp)
+        .fillMaxWidth()
+        .padding(horizontal = 20.dp)
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .testTag("home_screen"),
-        contentPadding = PaddingValues(bottom = 120.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp)
+        horizontalAlignment = Alignment.CenterHorizontally,
+        contentPadding = PaddingValues(bottom = 124.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         // 1. Full-bleed Atmospheric Cinematic Hero
         item {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(270.dp)
+                    .height(248.dp)
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.img_hero_cinematic_1796354689790),
@@ -148,8 +171,8 @@ fun HomeScreen(
                         .background(
                             Brush.verticalGradient(
                                 colors = listOf(
-                                    Color.Black.copy(alpha = 0.35f),
-                                    MaterialTheme.colorScheme.background.copy(alpha = 0.65f),
+                                    Color.Black.copy(alpha = 0.32f),
+                                    MaterialTheme.colorScheme.background.copy(alpha = 0.62f),
                                     MaterialTheme.colorScheme.background
                                 )
                             )
@@ -158,6 +181,8 @@ fun HomeScreen(
 
                 Column(
                     modifier = Modifier
+                        .align(Alignment.Center)
+                        .widthIn(max = 720.dp)
                         .fillMaxSize()
                         .padding(horizontal = 20.dp, vertical = 16.dp),
                     verticalArrangement = Arrangement.SpaceBetween
@@ -170,13 +195,14 @@ fun HomeScreen(
                         StatusPillBadge(
                             label = if (isOnline) "Online • ${settings.translation.uppercase()}" else "Offline • SQLite Lokal",
                             icon = if (isOnline) Icons.Default.CloudDone else Icons.Default.CloudOff,
-                            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+                            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.84f),
                             contentColor = if (isOnline) EmeraldOnline else MaterialTheme.colorScheme.secondary
                         )
 
                         Surface(
                             shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f)
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.84f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
                         ) {
                             IconButton(
                                 onClick = onOpenSettings,
@@ -193,7 +219,7 @@ fun HomeScreen(
                         }
                     }
 
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
                             text = greeting.uppercase(),
                             style = MaterialTheme.typography.labelLarge,
@@ -205,7 +231,7 @@ fun HomeScreen(
                             color = MaterialTheme.colorScheme.onBackground
                         )
                         Text(
-                            text = "Cinematic Edition • Narasi Indonesia, Musik Film & Studi Alkitab AI",
+                            text = "Narasi Sinematik Indonesia • Musik Film • 66 Kitab Offline",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -218,9 +244,8 @@ fun HomeScreen(
         if (syncProgress.isRunning || activeCheckpoint != null) {
             item {
                 Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp),
+                    modifier = centeredContentModifier,
+                    shape = RoundedCornerShape(20.dp),
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
                     ),
@@ -264,7 +289,9 @@ fun HomeScreen(
                                 }
                                 Button(
                                     onClick = onResumeSync,
-                                    modifier = Modifier.testTag("home_resume_sync_button")
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("home_resume_sync_button")
                                 ) {
                                     Text("Lanjutkan")
                                 }
@@ -275,15 +302,35 @@ fun HomeScreen(
             }
         }
 
-        // 3. Continue Listening Card
+        // 3. Ayat Acak Harian (Daily Random Verse Editorial Spotlight Card)
+        item {
+            DailyRandomVerseCard(
+                dailyVerse = dailyVerse,
+                fallbackTranslation = settings.translation,
+                onShuffle = onShuffleDailyVerse,
+                onCopy = { verse ->
+                    clipboardManager.setText(
+                        AnnotatedString("\"${verse.content}\" — ${verse.bookName} ${verse.chapter}:${verse.verseNumber}")
+                    )
+                    onNotifyUser("Ayat harian disalin ke papan klip.")
+                },
+                onRead = { verse ->
+                    onOpenReader(BibleCatalog.findByAbbr(verse.bookAbbr), verse.chapter)
+                },
+                onListen = { verse ->
+                    onListenVerse(BibleCatalog.findByAbbr(verse.bookAbbr), verse.chapter, verse.verseNumber)
+                },
+                modifier = centeredContentModifier
+            )
+        }
+
+        // 4. Continue Listening Card
         item {
             Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
+                modifier = centeredContentModifier,
                 shape = RoundedCornerShape(22.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
             ) {
                 Column(
                     modifier = Modifier.padding(18.dp),
@@ -300,32 +347,55 @@ fun HomeScreen(
                             containerColor = MaterialTheme.colorScheme.secondaryContainer,
                             contentColor = MaterialTheme.colorScheme.secondary
                         )
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                        ) {
+                            Text(
+                                text = settings.translation.uppercase(),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            text = settings.translation.uppercase(),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary
+                            text = if (playerState.isLoaded) {
+                                "${playerState.bookName} Pasal ${playerState.chapter}"
+                            } else {
+                                "${lastBook.name} Pasal ${settings.lastChapter}"
+                            },
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = if (playerState.isLoaded) {
+                                "Ayat ${playerState.activeVerseNumber} • ${playerState.narratorName} • Musik ${playerState.mood.title}"
+                            } else {
+                                "Terakhir di Ayat ${settings.lastVerse} • ${settings.narrator.displayName} • Musik ${settings.selectedMood.title}"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
 
-                    Text(
-                        text = if (playerState.isLoaded) {
-                            "${playerState.bookName} Pasal ${playerState.chapter}"
-                        } else {
-                            "${lastBook.name} Pasal ${settings.lastChapter}"
-                        },
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-
-                    Text(
-                        text = if (playerState.isLoaded) {
-                            "Ayat ${playerState.activeVerseNumber} • ${playerState.narratorName} • Musik ${playerState.mood.title}"
-                        } else {
-                            "Terakhir di Ayat ${settings.lastVerse} • ${settings.narrator.displayName} • Musik ${settings.selectedMood.title}"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    if (playerState.isLoaded && playerState.durationMs > 0L) {
+                        LinearProgressIndicator(
+                            progress = { playerState.progressFraction },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(4.dp)
+                                .clip(CircleShape),
+                            color = MaterialTheme.colorScheme.secondary,
+                            trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+                        )
+                    }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -337,6 +407,7 @@ fun HomeScreen(
                                 containerColor = MaterialTheme.colorScheme.secondary,
                                 contentColor = MaterialTheme.colorScheme.onSecondary
                             ),
+                            shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)
@@ -349,6 +420,7 @@ fun HomeScreen(
 
                         OutlinedButton(
                             onClick = onOpenPlayer,
+                            shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
                                 .height(48.dp)
                                 .testTag("home_open_player_button")
@@ -362,15 +434,15 @@ fun HomeScreen(
             }
         }
 
-        // 4. Quick Access Hub (2x2 Grid)
+        // 5. Quick Access Hub (2x2 Symmetric Bento Grid)
         item {
             Column(
-                modifier = Modifier.padding(horizontal = 20.dp),
+                modifier = centeredContentModifier,
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 CinematicSectionHeader(
                     title = "Akses Cepat",
-                    subtitle = "$syncedChapterCount pasal tersinkronisasi • ${generatedAudioList.size} audio offline"
+                    subtitle = "$syncedChapterCount pasal offline • ${generatedAudioList.size} audio tersimpan"
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -379,7 +451,7 @@ fun HomeScreen(
                     QuickFeatureTile(
                         title = "Baca Alkitab",
                         subtitle = "66 Kitab • ${settings.translation.uppercase()}",
-                        icon = Icons.Default.MenuBook,
+                        icon = Icons.AutoMirrored.Filled.MenuBook,
                         tint = MaterialTheme.colorScheme.primary,
                         onClick = { onOpenReader(lastBook, settings.lastChapter) },
                         modifier = Modifier
@@ -388,7 +460,7 @@ fun HomeScreen(
                     )
                     QuickFeatureTile(
                         title = "AI Audio Studio",
-                        subtitle = "Narasi & Musik Film",
+                        subtitle = "Suara Film & Musik",
                         icon = Icons.Default.Mic,
                         tint = MaterialTheme.colorScheme.secondary,
                         onClick = onOpenStudio,
@@ -413,7 +485,7 @@ fun HomeScreen(
                     )
                     QuickFeatureTile(
                         title = "Pustaka Offline",
-                        subtitle = "${generatedAudioList.size} Audio Tersimpan",
+                        subtitle = "${generatedAudioList.size} Audio Siap Putar",
                         icon = Icons.Default.DownloadForOffline,
                         tint = EmeraldOnline,
                         onClick = onOpenLibrary,
@@ -425,12 +497,17 @@ fun HomeScreen(
             }
         }
 
-        // 5. Featured Books & Chapters
+        // 6. Featured Books & Chapters
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 720.dp)
+                    .fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 CinematicSectionHeader(
                     title = "Kitab & Pasal Pilihan",
-                    subtitle = "Ketuk untuk membaca atau langsung membuat narasi sinematik",
+                    subtitle = "Ketuk untuk membaca atau mendengarkan narasi sinematik",
                     actionLabel = "Semua Kitab",
                     onActionClick = { onOpenReader(lastBook, settings.lastChapter) },
                     modifier = Modifier.padding(horizontal = 20.dp)
@@ -443,29 +520,43 @@ fun HomeScreen(
                         val book = BibleCatalog.findByAbbr(item.bookAbbr)
                         Card(
                             onClick = { onOpenReader(book, item.chapter) },
-                            shape = RoundedCornerShape(18.dp),
+                            shape = RoundedCornerShape(20.dp),
                             colors = CardDefaults.cardColors(
                                 containerColor = MaterialTheme.colorScheme.surfaceVariant
                             ),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
                             modifier = Modifier
-                                .width(196.dp)
+                                .width(204.dp)
+                                .height(132.dp)
                                 .testTag("featured_${item.bookAbbr}_${item.chapter}")
                         ) {
                             Column(
-                                modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text(
-                                    text = item.moodTag.uppercase(),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.secondary
-                                )
-                                Text(
-                                    text = "${book.name} ${item.chapter}",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
+                                    ) {
+                                        Text(
+                                            text = item.moodTag.uppercase(),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.secondary,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = "${book.name} ${item.chapter}",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                                 Text(
                                     text = item.title,
                                     style = MaterialTheme.typography.bodySmall,
@@ -480,9 +571,14 @@ fun HomeScreen(
             }
         }
 
-        // 6. Downloaded Offline Audio Strip
+        // 7. Downloaded Offline Audio Strip
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 720.dp)
+                    .fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 CinematicSectionHeader(
                     title = "Audio Siap Offline",
                     subtitle = "Putar kapan saja tanpa internet & saat layar terkunci",
@@ -496,27 +592,34 @@ fun HomeScreen(
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp),
                         colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
                         ),
-                        shape = RoundedCornerShape(18.dp)
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+                        shape = RoundedCornerShape(20.dp)
                     ) {
                         Column(
                             modifier = Modifier.padding(18.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Text(
                                 text = "Belum ada audio pasal tersimpan",
-                                style = MaterialTheme.typography.titleMedium
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = "Buka AI Audio Studio atau tekan tombol Putar Sinematik untuk menghasilkan narasi pasal pertama Anda ke perangkat.",
+                                text = "Buka AI Audio Studio atau tekan Putar Sinematik untuk menghasilkan narasi pasal pertama Anda ke perangkat.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             OutlinedButton(
                                 onClick = onOpenStudio,
-                                modifier = Modifier.testTag("home_empty_open_studio")
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("home_empty_open_studio")
                             ) {
+                                Icon(Icons.Default.Mic, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
                                 Text("Buka AI Audio Studio")
                             }
                         }
@@ -529,16 +632,16 @@ fun HomeScreen(
                         items(generatedAudioList.take(8), key = { it.id }) { audio ->
                             Card(
                                 onClick = { onPlayAudio(audio) },
-                                shape = RoundedCornerShape(18.dp),
+                                shape = RoundedCornerShape(20.dp),
                                 colors = CardDefaults.cardColors(
                                     containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
                                 ),
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
-                                modifier = Modifier.width(210.dp)
+                                modifier = Modifier.width(218.dp)
                             ) {
                                 Column(
                                     modifier = Modifier.padding(14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -548,15 +651,25 @@ fun HomeScreen(
                                         Text(
                                             text = "${audio.bookName} ${audio.chapter}",
                                             style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.SemiBold,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f)
                                         )
-                                        Icon(
-                                            imageVector = Icons.Default.PlayArrow,
-                                            contentDescription = "Putar",
-                                            tint = MaterialTheme.colorScheme.secondary
-                                        )
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f),
+                                            modifier = Modifier.size(34.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = Icons.Default.PlayArrow,
+                                                    contentDescription = "Putar",
+                                                    tint = MaterialTheme.colorScheme.secondary,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
+                                        }
                                     }
                                     Text(
                                         text = "${audio.narratorName} • ${GendevBibleViewModel.formatDuration(audio.durationMs)}",
@@ -581,6 +694,172 @@ fun HomeScreen(
 }
 
 @Composable
+private fun DailyRandomVerseCard(
+    dailyVerse: BibleVerseEntity?,
+    fallbackTranslation: String,
+    onShuffle: () -> Unit,
+    onCopy: (BibleVerseEntity) -> Unit,
+    onRead: (BibleVerseEntity) -> Unit,
+    onListen: (BibleVerseEntity) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier.testTag("home_daily_verse_card"),
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface
+        ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.42f))
+    ) {
+        Column {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                MaterialTheme.colorScheme.secondary,
+                                MaterialTheme.colorScheme.primary
+                            )
+                        )
+                    )
+            )
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    StatusPillBadge(
+                        label = "AYAT ACAK HARIAN • ${(dailyVerse?.translation ?: fallbackTranslation).uppercase()}",
+                        icon = Icons.Default.AutoAwesome,
+                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                        contentColor = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (dailyVerse != null) {
+                            IconButton(
+                                onClick = { onCopy(dailyVerse) },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("home_daily_verse_copy_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.ContentCopy,
+                                    contentDescription = "Salin ayat harian",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                        Surface(
+                            onClick = onShuffle,
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.8f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("home_daily_verse_shuffle_button")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Shuffle,
+                                    contentDescription = "Acak ayat harian lain",
+                                    tint = MaterialTheme.colorScheme.secondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "Acak",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.secondary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (dailyVerse == null) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Menyiapkan ayat harian dari 66 kitab offline...",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        LinearProgressIndicator(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(3.dp),
+                            color = MaterialTheme.colorScheme.secondary
+                        )
+                    }
+                } else {
+                    Text(
+                        text = "“${dailyVerse.content}”",
+                        fontFamily = LoraScriptureFamily,
+                        fontStyle = FontStyle.Italic,
+                        fontSize = 17.sp,
+                        lineHeight = 27.sp,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "— ${dailyVerse.bookName} ${dailyVerse.chapter}:${dailyVerse.verseNumber}",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Button(
+                            onClick = { onListen(dailyVerse) },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            ),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("home_daily_verse_listen_button")
+                        ) {
+                            Icon(Icons.Default.Headphones, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Dengar Ayat", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        }
+
+                        OutlinedButton(
+                            onClick = { onRead(dailyVerse) },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("home_daily_verse_read_button")
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Baca Pasal", maxLines = 1)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun QuickFeatureTile(
     title: String,
     subtitle: String,
@@ -591,43 +870,60 @@ private fun QuickFeatureTile(
 ) {
     Card(
         onClick = onClick,
-        modifier = modifier,
-        shape = RoundedCornerShape(18.dp),
+        modifier = modifier.height(122.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+        border = BorderStroke(1.dp, tint.copy(alpha = 0.28f))
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(tint.copy(alpha = 0.16f)),
-                contentAlignment = Alignment.Center
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(tint.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = tint,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
                 Icon(
-                    imageVector = icon,
+                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                     contentDescription = null,
-                    tint = tint,
-                    modifier = Modifier.size(22.dp)
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                    modifier = Modifier.size(16.dp)
                 )
             }
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }

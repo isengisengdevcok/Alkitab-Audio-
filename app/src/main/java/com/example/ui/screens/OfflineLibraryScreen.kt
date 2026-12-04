@@ -13,21 +13,22 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Storage
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -41,6 +42,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -167,16 +169,24 @@ fun OfflineLibraryScreen(
         )
     }
 
+    val centeredCardModifier = Modifier
+        .widthIn(max = 720.dp)
+        .fillMaxWidth()
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .testTag("offline_library_screen"),
+        horizontalAlignment = Alignment.CenterHorizontally,
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 130.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         // Header & Storage Overview
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(
+                modifier = centeredCardModifier,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 Text(
                     text = "PUSTAKA & SINKRONISASI OFFLINE",
                     style = MaterialTheme.typography.labelLarge,
@@ -191,7 +201,7 @@ fun OfflineLibraryScreen(
 
         item {
             Card(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = centeredCardModifier,
                 shape = RoundedCornerShape(20.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
@@ -214,6 +224,7 @@ fun OfflineLibraryScreen(
                             Text(
                                 text = "Penyimpanan Lokal",
                                 style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -228,32 +239,26 @@ fun OfflineLibraryScreen(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Column {
-                            Text(
-                                text = "${syncedChapters.size} / ${BibleCatalog.totalChapters}",
-                                style = MaterialTheme.typography.titleLarge,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            Text("Pasal SQLite", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Column {
-                            Text(
-                                text = "${generatedAudioList.size} Berkas",
-                                style = MaterialTheme.typography.titleLarge,
-                                color = MaterialTheme.colorScheme.secondary
-                            )
-                            Text("Audio Offline", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Column {
-                            Text(
-                                text = GendevBibleViewModel.formatFileSize(totalAudioBytes),
-                                style = MaterialTheme.typography.titleLarge,
-                                color = EmeraldOnline
-                            )
-                            Text("Ukuran Audio", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
+                        LibraryStatTile(
+                            value = "${syncedChapters.size}/${BibleCatalog.totalChapters}",
+                            label = "Pasal SQLite",
+                            valueColor = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        LibraryStatTile(
+                            value = "${generatedAudioList.size}",
+                            label = "Audio Offline",
+                            valueColor = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        LibraryStatTile(
+                            value = GendevBibleViewModel.formatFileSize(totalAudioBytes),
+                            label = "Ukuran Audio",
+                            valueColor = EmeraldOnline,
+                            modifier = Modifier.weight(1f)
+                        )
                     }
 
                     LinearProgressIndicator(
@@ -268,7 +273,7 @@ fun OfflineLibraryScreen(
         // Batch Audio Download per Kitab + Smart AI Offline Packs
         item {
             Card(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = centeredCardModifier,
                 shape = RoundedCornerShape(20.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f))
@@ -424,9 +429,10 @@ fun OfflineLibraryScreen(
         // Compact Auto-Sync Bible Text Status Strip (unobtrusive — focus remains on per-book audio)
         item {
             Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f))
+                modifier = centeredCardModifier,
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.78f)),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
             ) {
                 Column(
                     modifier = Modifier.padding(14.dp),
@@ -497,7 +503,10 @@ fun OfflineLibraryScreen(
 
         // Offline Full-Text Search Bar
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = centeredCardModifier,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = {
@@ -557,7 +566,10 @@ fun OfflineLibraryScreen(
 
         // Tab Switcher
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = centeredCardModifier,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 FilterChip(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
@@ -577,8 +589,10 @@ fun OfflineLibraryScreen(
             if (generatedAudioList.isEmpty()) {
                 item {
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)),
-                        shape = RoundedCornerShape(16.dp)
+                        modifier = centeredCardModifier,
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+                        shape = RoundedCornerShape(20.dp)
                     ) {
                         Text(
                             text = "Belum ada audio pasal tersimpan offline. Buat narasi pertama Anda di tab Studio AI.",
@@ -591,9 +605,10 @@ fun OfflineLibraryScreen(
             } else {
                 items(generatedAudioList, key = { it.id }) { audio ->
                     Card(
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(20.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                        modifier = Modifier.fillMaxWidth()
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
+                        modifier = centeredCardModifier
                     ) {
                         Row(
                             modifier = Modifier
@@ -638,8 +653,10 @@ fun OfflineLibraryScreen(
             if (syncedChapters.isEmpty()) {
                 item {
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)),
-                        shape = RoundedCornerShape(16.dp)
+                        modifier = centeredCardModifier,
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+                        shape = RoundedCornerShape(20.dp)
                     ) {
                         Text(
                             text = "Belum ada teks pasal di SQLite lokal. Buka tab Alkitab atau tekan tombol Sinkronkan di atas.",
@@ -652,9 +669,10 @@ fun OfflineLibraryScreen(
             } else {
                 items(syncedChapters, key = { it.id }) { chapter ->
                     Card(
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(20.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                        modifier = Modifier.fillMaxWidth()
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
+                        modifier = centeredCardModifier
                     ) {
                         Row(
                             modifier = Modifier
@@ -681,7 +699,7 @@ fun OfflineLibraryScreen(
                                 },
                                 modifier = Modifier.size(48.dp)
                             ) {
-                                Icon(Icons.Default.MenuBook, contentDescription = "Baca pasal", tint = MaterialTheme.colorScheme.primary)
+                                Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = "Baca pasal", tint = MaterialTheme.colorScheme.primary)
                             }
                             IconButton(
                                 onClick = { chapterToDelete = chapter },
@@ -693,6 +711,42 @@ fun OfflineLibraryScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun LibraryStatTile(
+    value: String,
+    label: String,
+    valueColor: androidx.compose.ui.graphics.Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = valueColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

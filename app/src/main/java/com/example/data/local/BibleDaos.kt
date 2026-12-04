@@ -33,6 +33,26 @@ interface BibleDao {
     suspend fun searchVersesOffline(translation: String, query: String): List<BibleVerseEntity>
 
     @Query(
+        "SELECT COUNT(*) FROM bible_verses WHERE translation = :translation AND type = 'content' AND LENGTH(content) BETWEEN 40 AND 220"
+    )
+    suspend fun countDevotionalVerses(translation: String): Int
+
+    @Query(
+        "SELECT * FROM bible_verses WHERE translation = :translation AND type = 'content' AND LENGTH(content) BETWEEN 40 AND 220 ORDER BY id ASC LIMIT 1 OFFSET :offset"
+    )
+    suspend fun getDevotionalVerseAt(translation: String, offset: Int): BibleVerseEntity?
+
+    @Query(
+        "SELECT COUNT(*) FROM bible_verses WHERE translation = :translation AND type = 'content'"
+    )
+    suspend fun countAllContentVerses(translation: String): Int
+
+    @Query(
+        "SELECT * FROM bible_verses WHERE translation = :translation AND type = 'content' ORDER BY id ASC LIMIT 1 OFFSET :offset"
+    )
+    suspend fun getContentVerseAt(translation: String, offset: Int): BibleVerseEntity?
+
+    @Query(
         "DELETE FROM bible_verses WHERE translation = :translation AND bookAbbr = :bookAbbr AND chapter = :chapter"
     )
     suspend fun deleteChapterVerses(translation: String, bookAbbr: String, chapter: Int)

@@ -194,6 +194,9 @@ class GendevBibleViewModel(application: Application) : AndroidViewModel(applicat
     private val _offlineSearchResults = MutableStateFlow<List<BibleVerseEntity>>(emptyList())
     val offlineSearchResults: StateFlow<List<BibleVerseEntity>> = _offlineSearchResults.asStateFlow()
 
+    private val _dailyVerse = MutableStateFlow<BibleVerseEntity?>(null)
+    val dailyVerse: StateFlow<BibleVerseEntity?> = _dailyVerse.asStateFlow()
+
     val audioBatchProgress: StateFlow<AudioBatchProgressState> = BookDownloadCoordinator.progress
 
     private var smartPrefetchJob: Job? = null
@@ -258,8 +261,27 @@ class GendevBibleViewModel(application: Application) : AndroidViewModel(applicat
                 }
             }
             seedImportJob?.join()
+            refreshDailyVerse(randomize = false)
             loadChapter(book, _selectedChapter.value, forceRefresh = false)
             refreshLocalTtsDiagnostics()
+        }
+    }
+
+    fun shuffleDailyVerse() {
+        viewModelScope.launch {
+            refreshDailyVerse(randomize = true)
+        }
+    }
+
+    private suspend fun refreshDailyVerse(randomize: Boolean) {
+        val picked = withContext(Dispatchers.IO) {
+            bibleRepository.getDailyOrRandomVerse(
+                translation = settings.value.translation,
+                randomize = randomize
+            )
+        }
+        if (picked != null) {
+            _dailyVerse.value = picked
         }
     }
 
@@ -316,6 +338,10 @@ class GendevBibleViewModel(application: Application) : AndroidViewModel(applicat
 
     fun clearSnackbar() {
         _snackbarMessage.value = null
+    }
+
+    fun notifyUser(msg: String) {
+        postNotice(msg)
     }
 
     private fun postNotice(msg: String) {
@@ -1064,6 +1090,7 @@ class GendevBibleViewModel(application: Application) : AndroidViewModel(applicat
     fun updateTranslation(code: String) {
         viewModelScope.launch {
             preferences.updateTranslation(code)
+            refreshDailyVerse(randomize = false)
             loadChapter(_selectedBook.value, _selectedChapter.value, forceRefresh = false)
             postNotice("Terjemahan diubah ke ${BibleCatalog.getTranslation(code).name}")
         }

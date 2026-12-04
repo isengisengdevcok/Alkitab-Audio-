@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -297,6 +298,7 @@ fun BibleReaderScreen(
             else -> {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                     contentPadding = PaddingValues(
                         start = 20.dp,
                         end = 20.dp,
@@ -308,6 +310,9 @@ fun BibleReaderScreen(
                     // Chapter status pills
                     item {
                         Row(
+                            modifier = Modifier
+                                .widthIn(max = 760.dp)
+                                .fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -335,13 +340,16 @@ fun BibleReaderScreen(
                                 text = verse.content,
                                 style = MaterialTheme.typography.headlineSmall,
                                 color = MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.padding(top = 10.dp, bottom = 2.dp)
+                                modifier = Modifier
+                                    .widthIn(max = 760.dp)
+                                    .fillMaxWidth()
+                                    .padding(top = 10.dp, bottom = 2.dp)
                             )
                         } else {
                             val isActiveVerse = isCurrentChapterPlaying &&
                                 playerState.activeVerseNumber == verse.verseNumber
                             Surface(
-                                shape = RoundedCornerShape(14.dp),
+                                shape = RoundedCornerShape(16.dp),
                                 color = if (isActiveVerse) {
                                     MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
                                 } else {
@@ -351,6 +359,7 @@ fun BibleReaderScreen(
                                     BorderStroke(1.dp, MaterialTheme.colorScheme.secondary)
                                 } else null,
                                 modifier = Modifier
+                                    .widthIn(max = 760.dp)
                                     .fillMaxWidth()
                                     .clickable { onListenChapter(verse.verseNumber) }
                                     .testTag("verse_row_${verse.verseNumber}")
@@ -409,7 +418,9 @@ fun BibleReaderScreen(
                         val prev = BibleCatalog.previousChapter(selectedBook.abbr, selectedChapter)
                         val next = BibleCatalog.nextChapter(selectedBook.abbr, selectedChapter)
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .widthIn(max = 760.dp)
+                                .fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             OutlinedButton(
@@ -442,10 +453,14 @@ fun BibleReaderScreen(
                     // Source Attribution Footer
                     item {
                         Card(
+                            modifier = Modifier
+                                .widthIn(max = 760.dp)
+                                .fillMaxWidth(),
                             colors = CardDefaults.cardColors(
                                 containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
                             ),
-                            shape = RoundedCornerShape(14.dp)
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+                            shape = RoundedCornerShape(16.dp)
                         ) {
                             Column(
                                 modifier = Modifier.padding(14.dp),

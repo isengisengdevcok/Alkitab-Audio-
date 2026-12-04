@@ -14,15 +14,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.DownloadForOffline
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.DownloadForOffline
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -96,6 +96,7 @@ fun GendevAudioBibleApp(viewModel: GendevBibleViewModel) {
     val audioBatchProgress by viewModel.audioBatchProgress.collectAsStateWithLifecycle()
     val activeCheckpoint by viewModel.activeCheckpoint.collectAsStateWithLifecycle()
     val offlineSearchResults by viewModel.offlineSearchResults.collectAsStateWithLifecycle()
+    val dailyVerse by viewModel.dailyVerse.collectAsStateWithLifecycle()
 
     val studioBook by viewModel.studioBook.collectAsStateWithLifecycle()
     val studioChapter by viewModel.studioChapter.collectAsStateWithLifecycle()
@@ -134,7 +135,7 @@ fun GendevAudioBibleApp(viewModel: GendevBibleViewModel) {
     val navItems = remember {
         listOf(
             NavTabItem(AppRoutes.HOME, "Beranda", Icons.Filled.Home, Icons.Outlined.Home),
-            NavTabItem(AppRoutes.READER, "Alkitab", Icons.Filled.MenuBook, Icons.Outlined.MenuBook),
+            NavTabItem(AppRoutes.READER, "Alkitab", Icons.AutoMirrored.Filled.MenuBook, Icons.AutoMirrored.Outlined.MenuBook),
             NavTabItem(AppRoutes.STUDIO, "Studio", Icons.Filled.Mic, Icons.Outlined.Mic),
             NavTabItem(AppRoutes.ASSISTANT, "Asisten", Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome),
             NavTabItem(AppRoutes.LIBRARY, "Offline", Icons.Filled.DownloadForOffline, Icons.Outlined.DownloadForOffline)
@@ -237,10 +238,17 @@ fun GendevAudioBibleApp(viewModel: GendevBibleViewModel) {
                                 settings = settings,
                                 isOnline = isOnline,
                                 playerState = playerState,
+                                dailyVerse = dailyVerse,
                                 syncedChapterCount = syncedChapters.size,
                                 generatedAudioList = generatedAudioList,
                                 syncProgress = syncProgress,
                                 activeCheckpoint = activeCheckpoint,
+                                onShuffleDailyVerse = viewModel::shuffleDailyVerse,
+                                onListenVerse = { book, chapter, verseNum ->
+                                    viewModel.playOrGenerateChapter(book, chapter, verseNum)
+                                    navController.navigate(AppRoutes.PLAYER)
+                                },
+                                onNotifyUser = viewModel::notifyUser,
                                 onOpenReader = { book, chapter ->
                                     viewModel.selectChapter(book, chapter)
                                     navigateTopLevel(AppRoutes.READER)
