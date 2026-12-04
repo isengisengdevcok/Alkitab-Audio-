@@ -1,0 +1,6 @@
+{
+  "name": "Gendev Audio Bible",
+  "description": "Gendev Audio Bible — Cinematic Edition: Indonesian audio Bible with offline SQLite sync, expressive AI narration studio, cinematic background music, Media3 background playback, and Gemini AI Bible Assistant.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
