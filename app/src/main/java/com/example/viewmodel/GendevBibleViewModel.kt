@@ -1,0 +1,1125 @@
+package com.example.viewmodel
+
+import android.app.Application
+import android.util.Log
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.ai.GeminiBibleService
+import com.example.ai.NarrationDirectionSheet
+import com.example.audio.AudioPlayerState
+import com.example.audio.ChapterSynthesisProgress
+import com.example.audio.CinematicAudioController
+import com.example.audio.CinematicMusicSynthesizer
+import com.example.audio.IndonesianNarrationEngine
+import com.example.audio.LocalTtsDiagnostics
+import com.example.audio.WavAudioMerger
+import com.example.data.NetworkMonitor
+import com.example.data.local.AppDatabase
+import com.example.data.local.AppPreferences
+import com.example.data.local.BibleVerseEntity
+import com.example.data.local.ChatMessageEntity
+import com.example.data.local.GeneratedAudioEntity
+import com.example.data.local.SyncCheckpointEntity
+import com.example.data.local.SyncedChapterEntity
+import com.example.data.local.UserSettings
+import com.example.data.repository.BibleRepository
+import com.example.data.repository.SyncProgressState
+import com.example.domain.AiOperationMode
+import com.example.domain.AppThemeMode
+import com.example.domain.BibleBook
+import com.example.domain.BibleCatalog
+import com.example.domain.CinematicMood
+import com.example.domain.NarrationStyle
+import com.example.domain.NarratorProfile
+import com.example.domain.RepeatMode
+import com.example.domain.Testament
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+private const val TAG = "GendevBibleVM"
+
+data class AudioBatchProgressState(
+    val isRunning: Boolean = false,
+    val title: String = "",
+    val currentBookName: String = "",
+    val currentChapter: Int = 0,
+    val completedChapters: Int = 0,
+    val skippedExisting: Int = 0,
+    val totalChapters: Int = 0,
+    val phaseLabel: String = "",
+    val errorMessage: String? = null,
+    val completedMessage: String? = null
+) {
+    val fraction: Float
+        get() = if (totalChapters > 0) (completedChapters.toFloat() / totalChapters).coerceIn(0f, 1f) else 0f
+}
+
+sealed interface ChapterLoadState {
+    data object Loading : ChapterLoadState
+    data class Ready(val verses: List<BibleVerseEntity>, val isFromCache: Boolean) : ChapterLoadState
+    data class Error(val message: String) : ChapterLoadState
+}
+
+sealed interface StudioGenerationState {
+    data object Idle : StudioGenerationState
+    data class DirectingWithAi(val message: String) : StudioGenerationState
+    data class Synthesizing(val progress: ChapterSynthesisProgress) : StudioGenerationState
+    data class Success(val audio: GeneratedAudioEntity, val direction: NarrationDirectionSheet?) : StudioGenerationState
+    data class Error(val message: String) : StudioGenerationState
+}
+
+sealed interface AssistantUiState {
+    data object Idle : AssistantUiState
+    data object Loading : AssistantUiState
+    data class Streaming(val partialText: String) : AssistantUiState
+    data class Error(val message: String) : AssistantUiState
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class GendevBibleViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val database = AppDatabase.getInstance(application)
+    private val preferences = AppPreferences(application)
+    private val bibleRepository = BibleRepository(
+        bibleDao = database.bibleDao(),
+        checkpointDao = database.syncCheckpointDao()
+    )
+    private val audioDao = database.generatedAudioDao()
+    private val chatDao = database.chatDao()
+    private val musicSynthesizer = CinematicMusicSynthesizer(application)
+    private val narrationEngine = IndonesianNarrationEngine(application)
+    private val geminiService = GeminiBibleService()
+    private val networkMonitor = NetworkMonitor(application)
+
+    val isOnline: StateFlow<Boolean> = networkMonitor.isOnline
+
+    val settings: StateFlow<UserSettings> = preferences.settingsFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = UserSettings()
+    )
+
+    val syncProgress: StateFlow<SyncProgressState> = bibleRepository.syncProgress
+
+    val activeCheckpoint: StateFlow<SyncCheckpointEntity?> = bibleRepository.observeActiveCheckpoint()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), null)
+
+    val syncedChapters: StateFlow<List<SyncedChapterEntity>> = bibleRepository.observeAllSyncedChapters()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptyList())
+
+    val generatedAudioList: StateFlow<List<GeneratedAudioEntity>> = audioDao.observeAllAudio()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptyList())
+
+    val totalAudioBytes: StateFlow<Long> = audioDao.observeTotalAudioBytes()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), 0L)
+
+    val chatMessages: StateFlow<List<ChatMessageEntity>> = chatDao.observeMessages()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptyList())
+
+    // Active Bible Reader selection
+    private val _selectedBook = MutableStateFlow(BibleCatalog.findByAbbr("Mzm"))
+    val selectedBook: StateFlow<BibleBook> = _selectedBook.asStateFlow()
+
+    private val _selectedChapter = MutableStateFlow(23)
+    val selectedChapter: StateFlow<Int> = _selectedChapter.asStateFlow()
+
+    private val _chapterLoadState = MutableStateFlow<ChapterLoadState>(ChapterLoadState.Loading)
+    val chapterLoadState: StateFlow<ChapterLoadState> = _chapterLoadState.asStateFlow()
+
+    // Reactive verses for currently selected chapter
+    val currentChapterVerses: StateFlow<List<BibleVerseEntity>> = combine(
+        settings,
+        _selectedBook,
+        _selectedChapter
+    ) { userSettings, book, chapter ->
+        Triple(userSettings.translation, book.abbr, chapter)
+    }.flatMapLatest { (translation, bookAbbr, chapter) ->
+        bibleRepository.observeChapterVerses(translation, bookAbbr, chapter)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptyList())
+
+    // Reactive verses for currently playing chapter in Audio Player
+    private val _playerChapterVerses = MutableStateFlow<List<BibleVerseEntity>>(emptyList())
+    val playerChapterVerses: StateFlow<List<BibleVerseEntity>> = _playerChapterVerses.asStateFlow()
+
+    // Studio controls state
+    private val _studioBook = MutableStateFlow(BibleCatalog.findByAbbr("Mzm"))
+    val studioBook: StateFlow<BibleBook> = _studioBook.asStateFlow()
+
+    private val _studioChapter = MutableStateFlow(23)
+    val studioChapter: StateFlow<Int> = _studioChapter.asStateFlow()
+
+    private val _studioTempo = MutableStateFlow(0.95f)
+    val studioTempo: StateFlow<Float> = _studioTempo.asStateFlow()
+
+    private val _studioPitch = MutableStateFlow(0.92f)
+    val studioPitch: StateFlow<Float> = _studioPitch.asStateFlow()
+
+    private val _studioPauseMs = MutableStateFlow(850L)
+    val studioPauseMs: StateFlow<Long> = _studioPauseMs.asStateFlow()
+
+    private val _studioMood = MutableStateFlow(CinematicMood.WORSHIP)
+    val studioMood: StateFlow<CinematicMood> = _studioMood.asStateFlow()
+
+    private val _studioState = MutableStateFlow<StudioGenerationState>(StudioGenerationState.Idle)
+    val studioState: StateFlow<StudioGenerationState> = _studioState.asStateFlow()
+
+    private val _lastDirectionSheet = MutableStateFlow<NarrationDirectionSheet?>(null)
+    val lastDirectionSheet: StateFlow<NarrationDirectionSheet?> = _lastDirectionSheet.asStateFlow()
+
+    private val _localDiagnostics = MutableStateFlow<LocalTtsDiagnostics?>(null)
+    val localDiagnostics: StateFlow<LocalTtsDiagnostics?> = _localDiagnostics.asStateFlow()
+
+    private val _assistantState = MutableStateFlow<AssistantUiState>(AssistantUiState.Idle)
+    val assistantState: StateFlow<AssistantUiState> = _assistantState.asStateFlow()
+
+    private val _offlineSearchResults = MutableStateFlow<List<BibleVerseEntity>>(emptyList())
+    val offlineSearchResults: StateFlow<List<BibleVerseEntity>> = _offlineSearchResults.asStateFlow()
+
+    private val _audioBatchProgress = MutableStateFlow(AudioBatchProgressState())
+    val audioBatchProgress: StateFlow<AudioBatchProgressState> = _audioBatchProgress.asStateFlow()
+
+    private var audioBatchJob: Job? = null
+    private var smartPrefetchJob: Job? = null
+
+    private val _snackbarMessage = MutableStateFlow<String?>(null)
+    val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
+
+    private val audioController = CinematicAudioController(
+        context = application.applicationContext,
+        musicSynthesizer = musicSynthesizer,
+        onChapterEnded = { bookAbbr, chapter ->
+            handleAutoAdvance(bookAbbr, chapter)
+        },
+        onSavePosition = { bookAbbr, chapter, verse, positionMs ->
+            viewModelScope.launch {
+                preferences.saveLastPosition(bookAbbr, chapter, verse, positionMs)
+            }
+        }
+    )
+
+    val playerState: StateFlow<AudioPlayerState> = audioController.state
+
+    init {
+        viewModelScope.launch {
+            val saved = preferences.settingsFlow.first()
+            val book = BibleCatalog.findByAbbr(saved.lastBookAbbr)
+            _selectedBook.value = book
+            _selectedChapter.value = saved.lastChapter.coerceIn(1, book.chapters)
+            _studioBook.value = book
+            _studioChapter.value = saved.lastChapter.coerceIn(1, book.chapters)
+            _studioPitch.value = saved.narrator.defaultPitch
+            _studioTempo.value = saved.narrator.defaultRate
+            _studioPauseMs.value = saved.interVersePauseMs
+            _studioMood.value = saved.selectedMood
+
+            audioController.setNarratorVolume(saved.narratorVolume)
+            audioController.setMusicVolume(saved.musicVolume)
+            audioController.setMusicMuted(saved.musicMuted)
+            audioController.setAutoDucking(saved.autoDucking)
+            audioController.setPlaybackSpeed(saved.playbackSpeed)
+            audioController.setRepeatMode(saved.repeatMode)
+            audioController.setAutoAdvanceChapter(saved.autoAdvanceChapter)
+
+            loadChapter(book, _selectedChapter.value, forceRefresh = false)
+            refreshLocalTtsDiagnostics()
+        }
+    }
+
+    fun clearSnackbar() {
+        _snackbarMessage.value = null
+    }
+
+    private fun postNotice(msg: String) {
+        _snackbarMessage.value = msg
+    }
+
+    // ==================== BIBLE READER & SYNC ====================
+
+    fun selectChapter(book: BibleBook, chapter: Int, forceRefresh: Boolean = false) {
+        val validChapter = chapter.coerceIn(1, book.chapters)
+        _selectedBook.value = book
+        _selectedChapter.value = validChapter
+        _studioBook.value = book
+        _studioChapter.value = validChapter
+        _studioMood.value = book.defaultMood
+        loadChapter(book, validChapter, forceRefresh)
+    }
+
+    fun loadChapter(book: BibleBook, chapter: Int, forceRefresh: Boolean = false) {
+        viewModelScope.launch {
+            _chapterLoadState.value = ChapterLoadState.Loading
+            val s = settings.value
+            val cached = bibleRepository.getChapterVerses(s.translation, book.abbr, chapter)
+            if (cached.isNotEmpty() && !forceRefresh) {
+                _chapterLoadState.value = ChapterLoadState.Ready(cached, isFromCache = true)
+                return@launch
+            }
+
+            val result = bibleRepository.syncSingleChapter(
+                translation = s.translation,
+                book = book,
+                chapter = chapter,
+                customGraphQlUrl = s.alkitabGraphQlUrl,
+                forceRefresh = forceRefresh
+            )
+            result.fold(
+                onSuccess = { verses ->
+                    _chapterLoadState.value = ChapterLoadState.Ready(verses, isFromCache = false)
+                },
+                onFailure = { err ->
+                    if (cached.isNotEmpty()) {
+                        _chapterLoadState.value = ChapterLoadState.Ready(cached, isFromCache = true)
+                        postNotice("Menampilkan teks offline. Gagal menyegarkan: ${err.localizedMessage}")
+                    } else {
+                        _chapterLoadState.value = ChapterLoadState.Error(
+                            err.localizedMessage
+                                ?: "Gagal mengambil ${book.name} pasal $chapter. Periksa koneksi internet Anda atau unduh untuk mode offline."
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun downloadCurrentBook() {
+        val s = settings.value
+        bibleRepository.startBookSync(s.translation, _selectedBook.value, s.alkitabGraphQlUrl)
+        postNotice("Mengunduh kitab ${_selectedBook.value.name} ke database SQLite lokal...")
+    }
+
+    fun downloadBook(book: BibleBook) {
+        val s = settings.value
+        bibleRepository.startBookSync(s.translation, book, s.alkitabGraphQlUrl)
+        postNotice("Sinkronisasi kitab ${book.name} dimulai...")
+    }
+
+    fun downloadTestament(testament: Testament) {
+        val s = settings.value
+        bibleRepository.startTestamentSync(s.translation, testament, s.alkitabGraphQlUrl)
+        postNotice("Sinkronisasi ${testament.labelId} dimulai...")
+    }
+
+    fun downloadFullBible() {
+        val s = settings.value
+        bibleRepository.startFullBibleSync(s.translation, s.alkitabGraphQlUrl)
+        postNotice("Sinkronisasi seluruh Alkitab (${BibleCatalog.totalChapters} pasal) dimulai...")
+    }
+
+    fun resumeActiveSync() {
+        val cp = activeCheckpoint.value ?: return
+        bibleRepository.resumeCheckpoint(cp, settings.value.alkitabGraphQlUrl)
+        postNotice("Melanjutkan sinkronisasi ${cp.scopeLabel}...")
+    }
+
+    fun pauseSync() {
+        bibleRepository.pauseOrCancelSync()
+    }
+
+    fun searchOfflineVerses(query: String) {
+        viewModelScope.launch {
+            if (query.trim().length < 2) {
+                _offlineSearchResults.value = emptyList()
+                return@launch
+            }
+            _offlineSearchResults.value = bibleRepository.searchOffline(settings.value.translation, query.trim())
+        }
+    }
+
+    fun deleteSyncedChapter(chapter: SyncedChapterEntity) {
+        viewModelScope.launch {
+            bibleRepository.deleteSyncedChapter(chapter.translation, chapter.bookAbbr, chapter.chapter)
+            postNotice("Teks ${chapter.bookName} ${chapter.chapter} dihapus dari cache offline.")
+        }
+    }
+
+    // ==================== AI AUDIO STUDIO ====================
+
+    fun selectStudioChapter(book: BibleBook, chapter: Int) {
+        _studioBook.value = book
+        _studioChapter.value = chapter.coerceIn(1, book.chapters)
+        _studioMood.value = book.defaultMood
+        _lastDirectionSheet.value = null
+    }
+
+    fun setStudioTempo(tempo: Float) {
+        _studioTempo.value = tempo.coerceIn(0.65f, 1.35f)
+    }
+
+    fun setStudioPitch(pitch: Float) {
+        _studioPitch.value = pitch.coerceIn(0.70f, 1.30f)
+    }
+
+    fun setStudioPauseMs(pauseMs: Long) {
+        _studioPauseMs.value = pauseMs.coerceIn(300L, 2000L)
+        viewModelScope.launch { preferences.updateInterVersePause(_studioPauseMs.value) }
+    }
+
+    fun setStudioMood(mood: CinematicMood) {
+        _studioMood.value = mood
+        viewModelScope.launch { preferences.updateSelectedMood(mood) }
+    }
+
+    fun selectNarrator(profile: NarratorProfile) {
+        _studioPitch.value = profile.defaultPitch
+        _studioTempo.value = profile.defaultRate
+        viewModelScope.launch { preferences.updateNarrator(profile) }
+    }
+
+    fun selectNarrationStyle(style: NarrationStyle) {
+        _studioPauseMs.value = style.defaultPauseMs
+        viewModelScope.launch { preferences.updateNarrationStyle(style) }
+    }
+
+    fun previewNarratorVoice() {
+        viewModelScope.launch {
+            val s = settings.value
+            val verses = bibleRepository.getChapterVerses(s.translation, _studioBook.value.abbr, _studioChapter.value)
+            val sampleText = verses.firstOrNull { it.type == "content" }?.content
+                ?: "Tuhan adalah gembalaku, takkan kekurangan aku. Ia membaringkan aku di padang yang berumput hijau."
+            val res = narrationEngine.previewVoice(
+                sampleText = sampleText,
+                narrator = s.narrator,
+                style = s.narrationStyle,
+                tempo = _studioTempo.value,
+                pitch = _studioPitch.value,
+                volume = s.narratorVolume
+            )
+            res.fold(
+                onSuccess = { voiceName ->
+                    postNotice("Memutar pratinjau ${s.narrator.displayName} ($voiceName)")
+                },
+                onFailure = { err ->
+                    postNotice(err.localizedMessage ?: "Gagal memutar pratinjau suara.")
+                }
+            )
+        }
+    }
+
+    fun stopVoicePreview() {
+        narrationEngine.stopPreview()
+    }
+
+    fun requestAiNarrationDirection() {
+        viewModelScope.launch {
+            val s = settings.value
+            if (!isOnline.value) {
+                _studioState.value = StudioGenerationState.Error(
+                    "Mode Google AI memerlukan koneksi internet. Gunakan Mode AI Lokal untuk sintesis offline."
+                )
+                return@launch
+            }
+
+            val book = _studioBook.value
+            val chapter = _studioChapter.value
+            val verses = ensureVersesForAudio(s.translation, book, chapter, s.alkitabGraphQlUrl)
+            if (verses.isEmpty()) {
+                _studioState.value = StudioGenerationState.Error(
+                    "Gagal mengambil teks ${book.name} $chapter dari Alkitab API. Periksa koneksi internet."
+                )
+                return@launch
+            }
+
+            _studioState.value = StudioGenerationState.DirectingWithAi(
+                "Gemini AI sedang menganalisis suasana, tempo, jeda, dan pelafalan nama Alkitab untuk ${book.name} $chapter..."
+            )
+            try {
+                val direction = geminiService.generateNarrationDirection(
+                    bookName = book.name,
+                    chapter = chapter,
+                    translation = s.translation,
+                    verses = verses
+                )
+                _lastDirectionSheet.value = direction
+                _studioMood.value = direction.recommendedMood
+                _studioTempo.value = direction.recommendedTempo
+                _studioPauseMs.value = direction.recommendedPauseMs
+                preferences.updateNarrationStyle(direction.recommendedStyle)
+                _studioState.value = StudioGenerationState.Idle
+                postNotice("Arahan sinematik Gemini diterapkan: ${direction.recommendedStyle.label} + musik ${direction.recommendedMood.title}")
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "Direction timed out", e)
+                _studioState.value = StudioGenerationState.Error("Permintaan arahan Gemini habis waktu. Silakan coba lagi.")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Direction failed", e)
+                _studioState.value = StudioGenerationState.Error(
+                    e.localizedMessage ?: "Layanan Google AI tidak tersedia saat ini."
+                )
+            }
+        }
+    }
+
+    fun generateChapterAudio(
+        book: BibleBook = _studioBook.value,
+        chapter: Int = _studioChapter.value,
+        autoPlayAfter: Boolean = false
+    ) {
+        viewModelScope.launch {
+            val s = settings.value
+            val verses = ensureVersesForAudio(s.translation, book, chapter, s.alkitabGraphQlUrl)
+            if (verses.isEmpty()) {
+                _studioState.value = StudioGenerationState.Error(
+                    "Teks ${book.name} pasal $chapter belum tersedia offline dan tidak dapat diunduh saat ini."
+                )
+                return@launch
+            }
+
+            var direction: NarrationDirectionSheet? = _lastDirectionSheet.value
+            // In Google AI mode when online and no direction sheet yet, fetch Gemini direction automatically
+            if (s.aiMode == AiOperationMode.GOOGLE_AI && isOnline.value && direction == null) {
+                _studioState.value = StudioGenerationState.DirectingWithAi(
+                    "Menyusun arahan ekspresi narasi Gemini AI untuk ${book.name} $chapter..."
+                )
+                runCatching {
+                    geminiService.generateNarrationDirection(
+                        bookName = book.name,
+                        chapter = chapter,
+                        translation = s.translation,
+                        verses = verses
+                    )
+                }.onSuccess { dir ->
+                    direction = dir
+                    _lastDirectionSheet.value = dir
+                    _studioMood.value = dir.recommendedMood
+                }.onFailure { err ->
+                    Log.w(TAG, "Gemini direction skipped due to error: ${err.localizedMessage}")
+                }
+            }
+
+            val chosenStyle = direction?.recommendedStyle ?: s.narrationStyle
+            val chosenMood = _studioMood.value
+            val chosenPause = direction?.recommendedPauseMs ?: _studioPauseMs.value
+            val chosenTempo = _studioTempo.value
+
+            val synthResult = narrationEngine.generateChapterAudio(
+                translation = s.translation,
+                bookAbbr = book.abbr,
+                chapter = chapter,
+                verses = verses,
+                narrator = s.narrator,
+                style = chosenStyle,
+                tempo = chosenTempo,
+                pitch = _studioPitch.value,
+                interVersePauseMs = chosenPause,
+                onProgress = { progress ->
+                    _studioState.value = StudioGenerationState.Synthesizing(progress)
+                }
+            )
+
+            synthResult.fold(
+                onSuccess = { merged ->
+                    val audioId = "${s.translation}:${book.abbr}:$chapter:${s.narrator.id}"
+                    val entity = GeneratedAudioEntity(
+                        id = audioId,
+                        translation = s.translation,
+                        bookAbbr = book.abbr,
+                        bookName = book.name,
+                        chapter = chapter,
+                        narratorId = s.narrator.id,
+                        narratorName = s.narrator.displayName,
+                        narrationStyle = chosenStyle.label,
+                        musicMood = chosenMood.id,
+                        filePath = merged.outputFile.absolutePath,
+                        fileSizeBytes = merged.fileSizeBytes,
+                        durationMs = merged.totalDurationMs,
+                        verseTimestampsJson = WavAudioMerger.timestampsToJson(merged.timestamps),
+                        aiDirectionNotes = direction?.emotionalArc
+                            ?: "Disintesis langsung dari teks resmi ${s.translation.uppercase()} (${s.aiMode.title}).",
+                        aiMode = s.aiMode.id,
+                        createdAt = System.currentTimeMillis()
+                    )
+                    audioDao.upsertAudio(entity)
+                    preferences.saveChapterMood(book.abbr, chapter, chosenMood)
+                    _studioState.value = StudioGenerationState.Success(entity, direction)
+                    postNotice("Audio ${book.name} $chapter tersimpan offline (${formatFileSize(entity.fileSizeBytes)}).")
+
+                    if (autoPlayAfter) {
+                        playGeneratedAudio(entity)
+                    }
+                },
+                onFailure = { err ->
+                    _studioState.value = StudioGenerationState.Error(
+                        err.localizedMessage ?: "Gagal menghasilkan audio narasi."
+                    )
+                }
+            )
+        }
+    }
+
+    private suspend fun ensureVersesForAudio(
+        translation: String,
+        book: BibleBook,
+        chapter: Int,
+        graphQlUrl: String
+    ): List<BibleVerseEntity> {
+        val local = bibleRepository.getChapterVerses(translation, book.abbr, chapter)
+        if (local.isNotEmpty()) return local
+        return bibleRepository.syncSingleChapter(
+            translation = translation,
+            book = book,
+            chapter = chapter,
+            customGraphQlUrl = graphQlUrl,
+            forceRefresh = false
+        ).getOrDefault(emptyList())
+    }
+
+    fun refreshLocalTtsDiagnostics() {
+        viewModelScope.launch {
+            _localDiagnostics.value = narrationEngine.inspectLocalDiagnostics()
+        }
+    }
+
+    // ==================== CINEMATIC AUDIO PLAYER ====================
+
+    fun playOrGenerateChapter(book: BibleBook, chapter: Int, startVerse: Int = 1) {
+        viewModelScope.launch {
+            val s = settings.value
+            val existing = audioDao.getLatestAudioForChapter(s.translation, book.abbr, chapter)
+            if (existing != null && File(existing.filePath).exists()) {
+                playGeneratedAudio(existing, startVerse)
+            } else {
+                _studioBook.value = book
+                _studioChapter.value = chapter
+                _studioMood.value = book.defaultMood
+                postNotice("Membuat audio sinematik ${book.name} $chapter untuk pertama kali...")
+                generateChapterAudio(book = book, chapter = chapter, autoPlayAfter = true)
+            }
+        }
+    }
+
+    fun playGeneratedAudio(audio: GeneratedAudioEntity, startVerse: Int = 1) {
+        viewModelScope.launch {
+            val verses = bibleRepository.getChapterVerses(audio.translation, audio.bookAbbr, audio.chapter)
+            _playerChapterVerses.value = verses
+            val mood = if (settings.value.musicMuted) CinematicMood.NONE
+            else CinematicMood.fromId(audio.musicMood)
+            audioController.loadAndPlayChapter(audio, mood = mood, startVerse = startVerse, autoPlay = true)
+
+            // Smart Offline Auto-Prefetch: silently prepare the next chapter offline in background
+            if (settings.value.smartOfflinePrefetch) {
+                triggerSmartNextChapterPrefetch(audio.bookAbbr, audio.chapter)
+            }
+        }
+    }
+
+    private fun triggerSmartNextChapterPrefetch(currentBookAbbr: String, currentChapter: Int) {
+        val nextPair = BibleCatalog.nextChapter(currentBookAbbr, currentChapter) ?: return
+        if (audioBatchJob?.isActive == true) return
+        smartPrefetchJob?.cancel()
+        smartPrefetchJob = viewModelScope.launch(Dispatchers.IO) {
+            val s = settings.value
+            val (nextBook, nextCh) = nextPair
+            val existing = audioDao.getLatestAudioForChapter(s.translation, nextBook.abbr, nextCh)
+            if (existing != null && File(existing.filePath).exists()) return@launch
+            val verses = ensureVersesForAudio(s.translation, nextBook, nextCh, s.alkitabGraphQlUrl)
+            if (verses.isEmpty()) return@launch
+            val synth = narrationEngine.generateChapterAudio(
+                translation = s.translation,
+                bookAbbr = nextBook.abbr,
+                chapter = nextCh,
+                verses = verses,
+                narrator = s.narrator,
+                style = s.narrationStyle,
+                tempo = s.narrator.defaultRate,
+                pitch = s.narrator.defaultPitch,
+                interVersePauseMs = s.interVersePauseMs,
+                onProgress = {}
+            )
+            synth.onSuccess { merged ->
+                val audioId = "${s.translation}:${nextBook.abbr}:$nextCh:${s.narrator.id}"
+                audioDao.upsertAudio(
+                    GeneratedAudioEntity(
+                        id = audioId,
+                        translation = s.translation,
+                        bookAbbr = nextBook.abbr,
+                        bookName = nextBook.name,
+                        chapter = nextCh,
+                        narratorId = s.narrator.id,
+                        narratorName = s.narrator.displayName,
+                        narrationStyle = s.narrationStyle.label,
+                        musicMood = nextBook.defaultMood.id,
+                        filePath = merged.outputFile.absolutePath,
+                        fileSizeBytes = merged.fileSizeBytes,
+                        durationMs = merged.totalDurationMs,
+                        verseTimestampsJson = WavAudioMerger.timestampsToJson(merged.timestamps),
+                        aiDirectionNotes = "Disiapkan otomatis oleh Smart Offline Prefetch.",
+                        aiMode = s.aiMode.id,
+                        createdAt = System.currentTimeMillis()
+                    )
+                )
+            }
+        }
+    }
+
+    /**
+     * Batch-generates offline audio for every chapter of a chosen Book (e.g. Kejadian 1..50),
+     * skipping chapters that already exist locally so users never need to download one-by-one
+     * or download the entire Bible at once.
+     */
+    fun startBookAudioBatchDownload(book: BibleBook) {
+        val chapters = (1..book.chapters).map { book to it }
+        startAudioBatch(
+            title = "Audio Kitab ${book.name} (${book.chapters} Pasal)",
+            chapters = chapters,
+            moodOverride = null
+        )
+    }
+
+    /**
+     * Uses Gemini AI (Firebase AI Logic) to curate a thematic 3-4 chapter offline pack
+     * (e.g. Penciptaan, Penghiburan, Mujizat Yesus) and automatically builds all offline audio files.
+     */
+    fun startAiCuratedOfflinePack(topic: String) {
+        viewModelScope.launch {
+            if (!isOnline.value) {
+                _audioBatchProgress.value = AudioBatchProgressState(
+                    isRunning = false,
+                    errorMessage = "Kurasi paket cerdas Gemini AI memerlukan koneksi internet."
+                )
+                return@launch
+            }
+            _audioBatchProgress.value = AudioBatchProgressState(
+                isRunning = true,
+                title = "Kurasi AI: $topic",
+                phaseLabel = "Gemini AI sedang memilih pasal terbaik untuk paket offline \"$topic\"..."
+            )
+            try {
+                val plan = geminiService.recommendOfflineAudioPack(topic)
+                val resolved = plan.chapters.mapNotNull { (abbr, ch) ->
+                    val book = BibleCatalog.findByName(abbr) ?: return@mapNotNull null
+                    if (ch in 1..book.chapters) book to ch else null
+                }.distinct()
+
+                if (resolved.isEmpty()) {
+                    _audioBatchProgress.value = AudioBatchProgressState(
+                        isRunning = false,
+                        errorMessage = "Gemini tidak menemukan pasal valid untuk topik tersebut."
+                    )
+                    return@launch
+                }
+
+                postNotice("${plan.title}: ${resolved.joinToString(", ") { "${it.first.name} ${it.second}" }}")
+                startAudioBatch(
+                    title = plan.title,
+                    chapters = resolved,
+                    moodOverride = plan.mood
+                )
+            } catch (e: TimeoutCancellationException) {
+                _audioBatchProgress.value = AudioBatchProgressState(
+                    isRunning = false,
+                    errorMessage = "Kurasi AI habis waktu. Silakan coba lagi."
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _audioBatchProgress.value = AudioBatchProgressState(
+                    isRunning = false,
+                    errorMessage = e.localizedMessage ?: "Gagal meminta rekomendasi paket audio Gemini AI."
+                )
+            }
+        }
+    }
+
+    fun cancelAudioBatchDownload() {
+        audioBatchJob?.cancel()
+        audioBatchJob = null
+        _audioBatchProgress.value = _audioBatchProgress.value.copy(
+            isRunning = false,
+            completedMessage = "Unduhan batch audio dijeda. Pasal yang sudah selesai tetap tersimpan offline."
+        )
+    }
+
+    private fun startAudioBatch(
+        title: String,
+        chapters: List<Pair<BibleBook, Int>>,
+        moodOverride: CinematicMood?
+    ) {
+        audioBatchJob?.cancel()
+        smartPrefetchJob?.cancel()
+        audioBatchJob = viewModelScope.launch(Dispatchers.IO) {
+            val s = settings.value
+            val total = chapters.size
+            var completed = 0
+            var skipped = 0
+
+            _audioBatchProgress.value = AudioBatchProgressState(
+                isRunning = true,
+                title = title,
+                totalChapters = total,
+                completedChapters = 0,
+                phaseLabel = "Menyiapkan antrean $total pasal..."
+            )
+
+            try {
+                for ((book, ch) in chapters) {
+                    val audioId = "${s.translation}:${book.abbr}:$ch:${s.narrator.id}"
+                    val existing = audioDao.getById(audioId)
+                    if (existing != null && File(existing.filePath).exists()) {
+                        skipped++
+                        completed++
+                        _audioBatchProgress.value = _audioBatchProgress.value.copy(
+                            currentBookName = book.name,
+                            currentChapter = ch,
+                            completedChapters = completed,
+                            skippedExisting = skipped,
+                            phaseLabel = "Melewati ${book.name} $ch (sudah tersedia offline)"
+                        )
+                        continue
+                    }
+
+                    _audioBatchProgress.value = _audioBatchProgress.value.copy(
+                        currentBookName = book.name,
+                        currentChapter = ch,
+                        completedChapters = completed,
+                        skippedExisting = skipped,
+                        phaseLabel = "Mengunduh teks ${book.name} $ch..."
+                    )
+
+                    val verses = ensureVersesForAudio(s.translation, book, ch, s.alkitabGraphQlUrl)
+                    if (verses.isEmpty()) {
+                        _audioBatchProgress.value = _audioBatchProgress.value.copy(
+                            isRunning = false,
+                            errorMessage = "Gagal mengambil teks ${book.name} $ch. Progres tersimpan ($completed/$total)."
+                        )
+                        return@launch
+                    }
+
+                    val chosenMood = moodOverride ?: book.defaultMood
+                    val synth = narrationEngine.generateChapterAudio(
+                        translation = s.translation,
+                        bookAbbr = book.abbr,
+                        chapter = ch,
+                        verses = verses,
+                        narrator = s.narrator,
+                        style = s.narrationStyle,
+                        tempo = _studioTempo.value,
+                        pitch = _studioPitch.value,
+                        interVersePauseMs = _studioPauseMs.value,
+                        onProgress = { p ->
+                            _audioBatchProgress.value = _audioBatchProgress.value.copy(
+                                phaseLabel = "${book.name} $ch — ${p.phaseLabel}"
+                            )
+                        }
+                    )
+
+                    if (synth.isFailure) {
+                        _audioBatchProgress.value = _audioBatchProgress.value.copy(
+                            isRunning = false,
+                            errorMessage = synth.exceptionOrNull()?.localizedMessage
+                                ?: "Gagal membuat audio ${book.name} $ch."
+                        )
+                        return@launch
+                    }
+
+                    val merged = synth.getOrThrow()
+                    audioDao.upsertAudio(
+                        GeneratedAudioEntity(
+                            id = audioId,
+                            translation = s.translation,
+                            bookAbbr = book.abbr,
+                            bookName = book.name,
+                            chapter = ch,
+                            narratorId = s.narrator.id,
+                            narratorName = s.narrator.displayName,
+                            narrationStyle = s.narrationStyle.label,
+                            musicMood = chosenMood.id,
+                            filePath = merged.outputFile.absolutePath,
+                            fileSizeBytes = merged.fileSizeBytes,
+                            durationMs = merged.totalDurationMs,
+                            verseTimestampsJson = WavAudioMerger.timestampsToJson(merged.timestamps),
+                            aiDirectionNotes = "Batch offline: $title",
+                            aiMode = s.aiMode.id,
+                            createdAt = System.currentTimeMillis()
+                        )
+                    )
+                    completed++
+                    _audioBatchProgress.value = _audioBatchProgress.value.copy(
+                        completedChapters = completed,
+                        skippedExisting = skipped
+                    )
+                }
+
+                _audioBatchProgress.value = _audioBatchProgress.value.copy(
+                    isRunning = false,
+                    completedChapters = completed,
+                    skippedExisting = skipped,
+                    errorMessage = null,
+                    completedMessage = "Selesai! $title ($completed pasal siap diputar offline)."
+                )
+                postNotice("Selesai mengunduh $title untuk pemutaran offline.")
+            } catch (e: CancellationException) {
+                throw e
+            }
+        }
+    }
+
+    fun updateSmartOfflinePrefetch(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.updateSmartOfflinePrefetch(enabled)
+            postNotice(
+                if (enabled) "Smart Prefetch aktif: pasal berikutnya otomatis disiapkan offline saat diputar."
+                else "Smart Prefetch dimatikan."
+            )
+        }
+    }
+
+    fun resumeLastListening() {
+        viewModelScope.launch {
+            val s = settings.value
+            val book = BibleCatalog.findByAbbr(s.lastBookAbbr)
+            val existing = audioDao.getLatestAudioForChapter(s.translation, book.abbr, s.lastChapter)
+            if (existing != null && File(existing.filePath).exists()) {
+                playGeneratedAudio(existing, startVerse = s.lastVerse)
+            } else {
+                playOrGenerateChapter(book, s.lastChapter, startVerse = s.lastVerse)
+            }
+        }
+    }
+
+    private fun handleAutoAdvance(bookAbbr: String, chapter: Int) {
+        val next = BibleCatalog.nextChapter(bookAbbr, chapter) ?: return
+        viewModelScope.launch {
+            val s = settings.value
+            val nextAudio = audioDao.getLatestAudioForChapter(s.translation, next.first.abbr, next.second)
+            if (nextAudio != null && File(nextAudio.filePath).exists()) {
+                playGeneratedAudio(nextAudio, startVerse = 1)
+            } else {
+                postNotice("Pasal selesai. Buat audio ${next.first.name} ${next.second} di Studio AI untuk pemutaran berlanjut.")
+            }
+        }
+    }
+
+    fun togglePlayPause() = audioController.togglePlayPause()
+    fun seekTo(positionMs: Long) = audioController.seekTo(positionMs)
+    fun seekToVerse(verseNumber: Int) = audioController.seekToVerse(verseNumber)
+    fun nextVerse() = audioController.nextVerse()
+    fun previousVerse() = audioController.previousVerse()
+
+    fun setNarratorVolume(volume: Float) {
+        audioController.setNarratorVolume(volume)
+        viewModelScope.launch { preferences.updateNarratorVolume(volume) }
+    }
+
+    fun setMusicVolume(volume: Float) {
+        audioController.setMusicVolume(volume)
+        viewModelScope.launch { preferences.updateMusicVolume(volume) }
+    }
+
+    fun setMusicMuted(muted: Boolean) {
+        audioController.setMusicMuted(muted)
+        viewModelScope.launch { preferences.updateMusicMuted(muted) }
+    }
+
+    fun setAutoDucking(enabled: Boolean) {
+        audioController.setAutoDucking(enabled)
+        viewModelScope.launch { preferences.updateAutoDucking(enabled) }
+    }
+
+    fun setPlayerMood(mood: CinematicMood) {
+        audioController.setMood(mood)
+        val s = playerState.value
+        viewModelScope.launch {
+            preferences.updateSelectedMood(mood)
+            if (s.isLoaded) {
+                preferences.saveChapterMood(s.bookAbbr, s.chapter, mood)
+            }
+        }
+    }
+
+    fun setPlaybackSpeed(speed: Float) {
+        audioController.setPlaybackSpeed(speed)
+        viewModelScope.launch { preferences.updatePlaybackSpeed(speed) }
+    }
+
+    fun cycleRepeatMode() {
+        val next = when (playerState.value.repeatMode) {
+            RepeatMode.OFF -> RepeatMode.VERSE
+            RepeatMode.VERSE -> RepeatMode.CHAPTER
+            RepeatMode.CHAPTER -> RepeatMode.OFF
+        }
+        audioController.setRepeatMode(next)
+        viewModelScope.launch { preferences.updateRepeatMode(next) }
+    }
+
+    fun setAutoAdvanceChapter(enabled: Boolean) {
+        audioController.setAutoAdvanceChapter(enabled)
+        viewModelScope.launch { preferences.updateAutoAdvance(enabled) }
+    }
+
+    fun deleteGeneratedAudio(audio: GeneratedAudioEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            if (playerState.value.audioId == audio.id) {
+                withContext(Dispatchers.Main) { audioController.pause() }
+            }
+            runCatching { File(audio.filePath).delete() }
+            audioDao.deleteById(audio.id)
+            postNotice("Audio ${audio.bookName} ${audio.chapter} dihapus dari penyimpanan perangkat.")
+        }
+    }
+
+    // ==================== AI BIBLE ASSISTANT ====================
+
+    fun sendAssistantPrompt(prompt: String, category: String = "Tanya Jawab") {
+        val cleanPrompt = prompt.trim()
+        if (cleanPrompt.isEmpty()) return
+
+        viewModelScope.launch {
+            if (!isOnline.value) {
+                _assistantState.value = AssistantUiState.Error(
+                    "Tidak ada koneksi internet. AI Bible Assistant memerlukan koneksi online, namun Anda tetap dapat membaca & memutar Alkitab offline."
+                )
+                return@launch
+            }
+
+            val book = _selectedBook.value
+            val chapter = _selectedChapter.value
+            val refLabel = "${book.name} $chapter (${settings.value.translation.uppercase()})"
+            val existingHistory = chatMessages.value
+
+            chatDao.insertMessage(
+                ChatMessageEntity(
+                    role = "user",
+                    content = cleanPrompt,
+                    contextReference = refLabel,
+                    category = category
+                )
+            )
+
+            _assistantState.value = AssistantUiState.Loading
+            try {
+                val verses = bibleRepository.getChapterVerses(
+                    settings.value.translation,
+                    book.abbr,
+                    chapter
+                )
+                val fullReply = geminiService.streamAssistantResponse(
+                    userMessage = cleanPrompt,
+                    historyEntities = existingHistory,
+                    chapterReference = refLabel,
+                    chapterVerses = verses,
+                    onStreamingText = { partial ->
+                        _assistantState.value = AssistantUiState.Streaming(partial)
+                    }
+                )
+                chatDao.insertMessage(
+                    ChatMessageEntity(
+                        role = "model",
+                        content = fullReply,
+                        contextReference = refLabel,
+                        category = category
+                    )
+                )
+                _assistantState.value = AssistantUiState.Idle
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "Assistant timed out", e)
+                _assistantState.value = AssistantUiState.Error(
+                    "Permintaan AI habis waktu. Silakan coba kirim ulang pertanyaan Anda."
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Assistant error", e)
+                _assistantState.value = AssistantUiState.Error(
+                    e.localizedMessage ?: "Gagal menghubungi Gemini AI melalui Firebase AI Logic."
+                )
+            }
+        }
+    }
+
+    fun clearAssistantHistory() {
+        viewModelScope.launch {
+            chatDao.clearHistory()
+            _assistantState.value = AssistantUiState.Idle
+            postNotice("Riwayat percakapan AI Bible Assistant dibersihkan.")
+        }
+    }
+
+    // ==================== SETTINGS ====================
+
+    fun updateTranslation(code: String) {
+        viewModelScope.launch {
+            preferences.updateTranslation(code)
+            loadChapter(_selectedBook.value, _selectedChapter.value, forceRefresh = false)
+            postNotice("Terjemahan diubah ke ${BibleCatalog.getTranslation(code).name}")
+        }
+    }
+
+    fun updateAlkitabGraphQlUrl(url: String) {
+        viewModelScope.launch {
+            preferences.updateAlkitabGraphQlUrl(url)
+            postNotice(
+                if (url.isBlank()) "Menggunakan parser langsung Alkitab Mobile SABDA (spesifikasi alkitab-api)."
+                else "Endpoint GraphQL alkitab-api diperbarui."
+            )
+        }
+    }
+
+    fun updateAiMode(mode: AiOperationMode) {
+        viewModelScope.launch {
+            preferences.updateAiMode(mode)
+            if (mode == AiOperationMode.LOCAL_AI) refreshLocalTtsDiagnostics()
+        }
+    }
+
+    fun updateThemeMode(mode: AppThemeMode) {
+        viewModelScope.launch { preferences.updateThemeMode(mode) }
+    }
+
+    fun updateReaderFontSize(sizeSp: Float) {
+        viewModelScope.launch { preferences.updateReaderFontSize(sizeSp) }
+    }
+
+    fun clearMusicCache() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val dir = File(getApplication<Application>().filesDir, "music_scores")
+            dir.listFiles()?.forEach { it.delete() }
+            postNotice("Cache skor musik latar dibersihkan (akan dibuat ulang otomatis saat diputar).")
+        }
+    }
+
+    fun clearAllSyncedTextCache() {
+        viewModelScope.launch {
+            bibleRepository.clearAllSyncedText()
+            postNotice("Seluruh cache teks Alkitab lokal dibersihkan.")
+        }
+    }
+
+    override fun onCleared() {
+        audioController.release()
+        narrationEngine.release()
+        networkMonitor.unregister()
+        super.onCleared()
+    }
+
+    companion object {
+        fun formatFileSize(bytes: Long): String {
+            return when {
+                bytes >= 1_048_576L -> String.format("%.2f MB", bytes / 1_048_576.0)
+                bytes >= 1024L -> String.format("%.1f KB", bytes / 1024.0)
+                else -> "$bytes B"
+            }
+        }
+
+        fun formatDuration(ms: Long): String {
+            val totalSeconds = (ms / 1000L).coerceAtLeast(0L)
+            val minutes = totalSeconds / 60L
+            val seconds = totalSeconds % 60L
+            return String.format("%02d:%02d", minutes, seconds)
+        }
+    }
+}

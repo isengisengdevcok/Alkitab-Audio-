@@ -1,0 +1,132 @@
+package com.example
+
+import com.example.audio.VerseAudioSegment
+import com.example.audio.WavAudioMerger
+import com.example.data.remote.AlkitabApiClient
+import com.example.domain.BibleCatalog
+import com.example.domain.Testament
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.file.Files
+
+class GendevBibleUnitTest {
+
+    @Test
+    fun bibleCatalogHasCanonical66BooksAnd1189Chapters() {
+        assertEquals(66, BibleCatalog.books.size)
+        assertEquals(39, BibleCatalog.books.count { it.testament == Testament.OLD })
+        assertEquals(27, BibleCatalog.books.count { it.testament == Testament.NEW })
+        assertEquals(1189, BibleCatalog.totalChapters)
+
+        // Verify cross-book navigation (Genesis 50 -> Exodus 1)
+        val next = BibleCatalog.nextChapter("Kej", 50)
+        assertNotNull(next)
+        assertEquals("Kel", next?.first?.abbr)
+        assertEquals(1, next?.second)
+    }
+
+    @Test
+    fun parseAlkitabApiGraphQlJsonPreservesExactSchema() {
+        val sampleJson = """
+            {
+              "data": {
+                "passages": {
+                  "verses": [
+                    { "verse": 1, "type": "title", "content": "TUHAN, gembalaku yang baik" },
+                    { "verse": 1, "type": "content", "content": "Mazmur Daud. TUHAN adalah gembalaku, takkan kekurangan aku." },
+                    { "verse": 2, "type": "content", "content": "Ia membaringkan aku di padang yang berumput hijau." }
+                  ]
+                }
+              }
+            }
+        """.trimIndent()
+
+        val parsed = AlkitabApiClient.parseAlkitabApiGraphQlJson(sampleJson)
+        assertEquals(3, parsed.size)
+        assertEquals("title", parsed[0].type)
+        assertEquals("TUHAN, gembalaku yang baik", parsed[0].content)
+        assertEquals(1, parsed[1].verse)
+        assertEquals("content", parsed[1].type)
+        assertEquals(2, parsed[2].verse)
+    }
+
+    @Test
+    fun parseAlkitabMobiHtmlPreservesVerbatimTextAndTitles() {
+        val sampleHtml = """
+            <html><body>
+              <p><span class="style1">TUHAN, gembalaku yang baik</span></p>
+              <p><span class="reftxt"><a href="#">1</a></span> <span data-begin="1">Mazmur Daud. TUHAN adalah gembalaku, takkan kekurangan aku.</span></p>
+              <p><span class="reftxt"><a href="#">2</a></span> <span data-begin="2">Ia membaringkan aku di padang yang berumput hijau.</span></p>
+            </body></html>
+        """.trimIndent()
+
+        val parsed = AlkitabApiClient.parseAlkitabMobiHtml(sampleHtml)
+        assertTrue(parsed.any { it.type == "title" && it.content == "TUHAN, gembalaku yang baik" })
+        val contentVerses = parsed.filter { it.type == "content" }
+        assertEquals(2, contentVerses.size)
+        assertEquals(1, contentVerses[0].verse)
+        assertEquals("Mazmur Daud. TUHAN adalah gembalaku, takkan kekurangan aku.", contentVerses[0].content)
+        assertEquals(2, contentVerses[1].verse)
+    }
+
+    @Test
+    fun wavAudioMergerConcatenatesSegmentsAndTracksTimestamps() {
+        val tmpDir = Files.createTempDirectory("gendev_wav_test").toFile()
+        try {
+            val seg1 = File(tmpDir, "v1.wav").also { writeTestMonoWav(it, durationMs = 500) }
+            val seg2 = File(tmpDir, "v2.wav").also { writeTestMonoWav(it, durationMs = 600) }
+            val outFile = File(tmpDir, "chapter.wav")
+
+            val merged = WavAudioMerger.mergeSegments(
+                segments = listOf(
+                    VerseAudioSegment(verseNumber = 1, wavFile = seg1, pauseAfterMs = 400L),
+                    VerseAudioSegment(verseNumber = 2, wavFile = seg2, pauseAfterMs = 400L)
+                ),
+                outputFile = outFile
+            )
+
+            assertTrue(outFile.exists())
+            assertTrue(merged.fileSizeBytes > 44L)
+            assertEquals(2, merged.timestamps.size)
+            assertEquals(1, merged.timestamps[0].verseNumber)
+            assertEquals(2, merged.timestamps[1].verseNumber)
+            assertTrue(merged.timestamps[1].startMs >= merged.timestamps[0].endMs + 350L)
+
+            val json = WavAudioMerger.timestampsToJson(merged.timestamps)
+            val restored = WavAudioMerger.timestampsFromJson(json)
+            assertEquals(merged.timestamps, restored)
+        } finally {
+            tmpDir.deleteRecursively()
+        }
+    }
+
+    private fun writeTestMonoWav(file: File, sampleRate: Int = 16000, durationMs: Int = 500) {
+        val frames = (sampleRate * durationMs) / 1000
+        val dataSize = frames * 2
+        val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
+            put("RIFF".toByteArray(Charsets.US_ASCII))
+            putInt(36 + dataSize)
+            put("WAVE".toByteArray(Charsets.US_ASCII))
+            put("fmt ".toByteArray(Charsets.US_ASCII))
+            putInt(16)
+            putShort(1)
+            putShort(1)
+            putInt(sampleRate)
+            putInt(sampleRate * 2)
+            putShort(2)
+            putShort(16)
+            put("data".toByteArray(Charsets.US_ASCII))
+            putInt(dataSize)
+        }
+        FileOutputStream(file).use { out ->
+            out.write(header.array())
+            out.write(ByteArray(dataSize))
+        }
+    }
+}

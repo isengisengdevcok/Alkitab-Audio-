@@ -4,36 +4,31 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.tooling.preview.Preview
-import com.example.ui.theme.MyApplicationTheme
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.ai.configureAppCheck
+import com.example.ui.GendevAudioBibleApp
+import com.example.ui.theme.GendevAudioBibleTheme
+import com.example.viewmodel.GendevBibleViewModel
 
 class MainActivity : ComponentActivity() {
-  override fun onCreate(savedInstanceState: Bundle?) {
-    super.onCreate(savedInstanceState)
-    enableEdgeToEdge()
-    setContent {
-      MyApplicationTheme {
-        Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-          Greeting(name = "Android", modifier = Modifier.padding(innerPadding))
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        // STEP 1 (MANDATORY): Configure Firebase App Check with launch intent before UI/ViewModels.
+        configureAppCheck(this, intent)
+
+        // STEP 2: Enable Edge-to-Edge full-bleed layout.
+        enableEdgeToEdge()
+
+        setContent {
+            val viewModel: GendevBibleViewModel = viewModel()
+            val settings by viewModel.settings.collectAsStateWithLifecycle()
+
+            GendevAudioBibleTheme(themeMode = settings.themeMode) {
+                GendevAudioBibleApp(viewModel = viewModel)
+            }
         }
-      }
     }
-  }
-}
-
-@Composable
-fun Greeting(name: String, modifier: Modifier = Modifier) {
-  Text(text = "Hello $name!", modifier = modifier)
-}
-
-@Preview(showBackground = true)
-@Composable
-fun GreetingPreview() {
-  MyApplicationTheme { Greeting("Android") }
 }
