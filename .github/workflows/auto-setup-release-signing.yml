@@ -1,0 +1,159 @@
+name: Auto-Setup Permanent Release Signing Secrets
+
+on:
+  workflow_dispatch:
+    inputs:
+      overwrite_existing:
+        description: "Set 'true' to replace existing ANDROID_KEYSTORE_* secrets (WARNING: changes release signature)."
+        required: false
+        default: "false"
+      trigger_release_build:
+        description: "Automatically run Android CI & Release build right after secrets are configured."
+        required: false
+        default: "true"
+      delete_workflow_after_setup:
+        description: "Attempt to remove this setup workflow file after secrets are saved (requires 'workflows' PAT permission)."
+        required: false
+        default: "false"
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  setup-signing-secrets:
+    name: Generate Keystore & Save GitHub Secrets
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository (optional cleanup only)
+        if: ${{ github.event.inputs.delete_workflow_after_setup == 'true' }}
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GH_SECRETS_TOKEN || github.token }}
+
+      - name: Set up JDK 21 (for keytool)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Verify GitHub Secrets API authorization
+        id: auth_check
+        shell: bash
+        env:
+          PAT_TOKEN: ${{ secrets.GH_SECRETS_TOKEN }}
+          FALLBACK_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ -n "$PAT_TOKEN" ]; then
+            echo "GH_TOKEN=$PAT_TOKEN" >> "$GITHUB_ENV"
+            TOKEN_TO_CHECK="$PAT_TOKEN"
+            echo "token_source=GH_SECRETS_TOKEN" >> "$GITHUB_OUTPUT"
+          else
+            echo "GH_TOKEN=$FALLBACK_TOKEN" >> "$GITHUB_ENV"
+            TOKEN_TO_CHECK="$FALLBACK_TOKEN"
+            echo "token_source=github.token" >> "$GITHUB_OUTPUT"
+          fi
+
+          export GH_TOKEN="$TOKEN_TO_CHECK"
+          if ! gh api "repos/${{ github.repository }}/actions/secrets/public-key" >/dev/null 2>&1; then
+            {
+              echo "### Gagal Mengakses GitHub Repository Secrets API (403)"
+              echo ""
+              echo "Demi keamanan GitHub, \`GITHUB_TOKEN\` bawaan workflow **tidak diizinkan** membuat atau menulis Repository Secrets."
+              echo ""
+              echo "**Cara mengaktifkan pembuatan 3 secret otomatis:**"
+              echo "1. Buka **GitHub -> Settings -> Developer settings -> Personal access tokens -> Fine-grained tokens**."
+              echo "2. Buat token untuk repositori ini dengan izin **Secrets: Read and write** dan **Actions: Read and write**."
+              echo "3. Simpan token tersebut di **Repository Settings -> Secrets and variables -> Actions** dengan nama \`GH_SECRETS_TOKEN\`."
+              echo "4. Jalankan ulang workflow **Auto-Setup Permanent Release Signing Secrets**."
+              echo ""
+              echo "> **Catatan:** Sambil menunggu, berkas **Debug APK** di GitHub Releases sudah menggunakan tanda tangan yang konsisten (\`debug.keystore.base64\`), sehingga tetap bisa dipakai untuk update langsung tanpa menghapus audio offline."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "ERROR: Missing GH_SECRETS_TOKEN with 'Secrets: Read and write' permission. See Job Summary for exact 1-time setup steps."
+            exit 1
+          fi
+
+      - name: Generate Keystore in Temp Memory & Save 3 Secrets Automatically
+        id: gen
+        shell: bash
+        env:
+          HAS_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+          HAS_STORE_PASS: ${{ secrets.ANDROID_STORE_PASSWORD != '' }}
+          HAS_KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD != '' }}
+          OVERWRITE: ${{ github.event.inputs.overwrite_existing }}
+        run: |
+          set -euo pipefail
+
+          if [ "$HAS_KEYSTORE" = "true" ] && [ "$HAS_STORE_PASS" = "true" ] && [ "$HAS_KEY_PASS" = "true" ] && [ "$OVERWRITE" != "true" ]; then
+            echo "All 3 release signing secrets already exist and overwrite_existing=false. Keeping existing certificate so in-place APK updates remain intact."
+            echo "updated=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          TMP_DIR="$(mktemp -d)"
+          trap 'rm -rf "$TMP_DIR"' EXIT
+
+          KEYSTORE_FILE="$TMP_DIR/release-upload.jks"
+          STORE_PASS="$(openssl rand -base64 24 | tr -d '=+/\n' | cut -c1-24)"
+          KEY_PASS="$(openssl rand -base64 24 | tr -d '=+/\n' | cut -c1-24)"
+
+          echo "::add-mask::$STORE_PASS"
+          echo "::add-mask::$KEY_PASS"
+
+          keytool -genkeypair -noprompt \
+            -keystore "$KEYSTORE_FILE" \
+            -storepass "$STORE_PASS" \
+            -alias upload \
+            -keypass "$KEY_PASS" \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Gendev Audio Bible Release,O=Gendev,C=ID"
+
+          KEYSTORE_B64="$(base64 -w 0 "$KEYSTORE_FILE")"
+          echo "::add-mask::$KEYSTORE_B64"
+
+          printf '%s' "$KEYSTORE_B64" | gh secret set ANDROID_KEYSTORE_BASE64 --repo "${{ github.repository }}"
+          printf '%s' "$STORE_PASS" | gh secret set ANDROID_STORE_PASSWORD --repo "${{ github.repository }}"
+          printf '%s' "$KEY_PASS" | gh secret set ANDROID_KEY_PASSWORD --repo "${{ github.repository }}"
+
+          shred -u "$KEYSTORE_FILE" 2>/dev/null || rm -f "$KEYSTORE_FILE"
+          unset STORE_PASS KEY_PASS KEYSTORE_B64
+
+          echo "updated=true" >> "$GITHUB_OUTPUT"
+          {
+            echo "### 3 Secret Signing Permanen Berhasil Disimpan"
+            echo "- \`ANDROID_KEYSTORE_BASE64\` — tersimpan terenkripsi di GitHub Repository Secrets"
+            echo "- \`ANDROID_STORE_PASSWORD\` — tersimpan terenkripsi di GitHub Repository Secrets"
+            echo "- \`ANDROID_KEY_PASSWORD\` — tersimpan terenkripsi di GitHub Repository Secrets"
+            echo "- Tidak ada berkas \`.jks\` atau password yang disimpan di repositori maupun log."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Clean up temporary workspace (ensure zero key artifacts remain in repo)
+        if: always()
+        shell: bash
+        run: rm -f ./*.jks ./*.keystore /tmp/release-upload.jks 2>/dev/null || true
+
+      - name: Optionally remove this setup workflow file from repository
+        if: ${{ github.event.inputs.delete_workflow_after_setup == 'true' }}
+        shell: bash
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          if [ -f .github/workflows/auto-setup-release-signing.yml ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git rm .github/workflows/auto-setup-release-signing.yml
+            git commit -m "chore(ci): remove one-time release signing setup workflow [skip ci]"
+            git push
+          fi
+
+      - name: Trigger Android CI & Automated APK Release
+        if: ${{ github.event.inputs.trigger_release_build == 'true' }}
+        shell: bash
+        continue-on-error: true
+        run: |
+          gh workflow run android-release.yml --repo "${{ github.repository }}" --ref "${{ github.ref_name }}"
+          echo "Triggered android-release.yml to build signed Debug + Release APKs."

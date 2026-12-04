@@ -57,10 +57,9 @@ _Terakhir disinkronkan otomatis: **2026-12-04 07:29 UTC** • Lihat detail arsit
 Agar pembaruan APK berikutnya menimpa instalasi lama secara langsung (*in-place update*) dan **tidak menghapus audio offline yang sudah diunduh**:
 1. **Di sisi aplikasi (sudah aktif otomatis):** Room SQLite non-destruktif, `backup_rules.xml` & `data_extraction_rules.xml` melindungi database dan folder `audio_chapters`, `reconcileOfflineAudioStorage()` memulihkan indeks audio lokal saat aplikasi dibuka, serta `versionCode` naik otomatis di setiap build GitHub Actions.
 2. **Pembaruan langsung dengan Debug APK (otomatis konsisten):** Berkas `Gendev-Audio-Bible-*-debug.apk` selalu ditandatangani dengan kunci debug konsisten dari `debug.keystore.base64`, sehingga dapat langsung diperbarui menimpa versi sebelumnya tanpa perlu mengatur secret apa pun.
-3. **Pembaruan langsung dengan Release APK (via GitHub Secrets):** File `.env` / panel Secrets di Google AI Studio tidak ikut terunggah ke GitHub demi keamanan (diabaikan oleh `.gitignore`). Agar **Release APK** juga selalu memakai sertifikat rilis permanen antar-build CI, tambahkan 3 secret berikut di **Repository Settings -> Secrets and variables -> Actions**:
-   - `ANDROID_KEYSTORE_BASE64`: hasil `base64 -w 0 my-upload-key.jks`
-   - `ANDROID_STORE_PASSWORD`: password keystore
-   - `ANDROID_KEY_PASSWORD`: password key alias `upload`
+3. **Pembaruan langsung dengan Release APK (via GitHub Secrets atau Workflow Otomatis):** File `.env` / panel Secrets di Google AI Studio tidak ikut terunggah ke GitHub demi keamanan (diabaikan oleh `.gitignore`). Agar **Release APK** selalu memakai sertifikat rilis permanen antar-build CI:
+   - **Cara Otomatis di GitHub:** Tambahkan 1 Fine-grained PAT bernama `GH_SECRETS_TOKEN` (izin **Secrets: Read and write** & **Actions: Read and write**) di GitHub Secrets, lalu jalankan workflow **Actions -> Auto-Setup Permanent Release Signing Secrets**. Workflow akan membuat keystore di memori runner, menyimpan ke-3 secret (`ANDROID_KEYSTORE_BASE64`, `ANDROID_STORE_PASSWORD`, `ANDROID_KEY_PASSWORD`) ke GitHub Secrets tanpa menyimpan berkas `.jks` di repositori, lalu langsung memicu build Release APK.
+   - **Cara Manual:** Isi langsung ke-3 secret tersebut di **Repository Settings -> Secrets and variables -> Actions**.
    *(Jika belum diisi, GitHub Actions tetap otomatis membangun Release APK `*-release-ci-signed.apk` untuk diuji, sementara untuk update menimpa langsung tanpa uninstall sementara bisa memakai **Debug APK**.)*
 
 ---

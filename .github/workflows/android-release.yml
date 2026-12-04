@@ -291,7 +291,7 @@ jobs:
           if [ "$SIGNING_MODE" = "production" ]; then
             SIGNING_STATUS="Release APK (Production Keystore dari GitHub Secrets) + Debug APK terlampir"
           else
-            SIGNING_STATUS="Release APK (CI-Signed sementara untuk instalasi & pengujian) + Debug APK terlampir. Untuk signing permanen Play Store / update tanpa uninstall, tambahkan ANDROID_KEYSTORE_BASE64, ANDROID_STORE_PASSWORD, dan ANDROID_KEY_PASSWORD di GitHub Secrets."
+            SIGNING_STATUS="Release APK (CI-Signed sementara untuk instalasi & pengujian) + Debug APK terlampir. Untuk signing permanen antar-update, jalankan workflow 'Auto-Setup Permanent Release Signing Secrets' atau tambahkan ANDROID_KEYSTORE_BASE64, ANDROID_STORE_PASSWORD, dan ANDROID_KEY_PASSWORD di GitHub Secrets."
           fi
 
           cat <<EOF > dist/release-notes.md
