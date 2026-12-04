@@ -1,16 +1,16 @@
 # Gendev Audio Bible — AI Feature & Screenshot Showcase
 
-> Diperbarui otomatis pada **2026-12-04 08:32 UTC** melalui mode **Codebase Auto-Scan**.
+> Diperbarui otomatis pada **2026-12-04 08:41 UTC** melalui mode **Codebase Auto-Scan**.
 
 ## Ringkasan Fitur Terkini
 
-1. **Unduh Audio Offline 1 Ketuk per Kitab di Latar Belakang (`BookAudioDownloadService`)** — Cukup pilih 1 kitab (mis. Kejadian, Mazmur, Matius, Yohanes) tanpa klik per pasal. Menggunakan Android Foreground Service (`dataSync`) + `WakeLock`, prefetch teks 4x paralel, suara TTS lokal prioritas utama, serta timeout 60 detik & 3x auto-retry agar cepat dan tidak mudah putus walau layar mati.
-2. **Timer Tidur Latar Belakang & Tutup Aplikasi Otomatis (`SleepTimerMode`)** — Atur durasi 5–60 menit atau *Akhir Pasal* saat mendengarkan di latar belakang. Audio meredup halus (*fade-out* 5 detik terakhir), posisi ayat tersimpan otomatis, lalu layanan media dan aplikasi dapat ditutup otomatis.
-3. **Update APK Aman Tanpa Menghapus Audio Offline** — Database SQLite Room non-destruktif, aturan `backup_rules` & `data_extraction_rules`, `versionCode` naik otomatis di CI, dan pemulihan indeks otomatis (`reconcileOfflineAudioStorage`) menjaga seluruh audio & teks offline tetap utuh saat memperbarui APK.
-4. **66 Kitab Alkitab (1.189 Pasal) Tertanam Otomatis di APK (`bible_seed.json.gz`)** — Seluruh teks Alkitab Terjemahan Baru (TB) sudah tertanam langsung ke SQLite saat peluncuran pertama tanpa perlu mengunduh teks manual; pengguna cukup mengunduh **Audio Offline per Kitab**.
-5. **6 Kategori Musik Latar Sinematik Bebas Royalti + Auto-Ducking** — *Creation, Worship, Miracle, Passion, Victory, Peace* dengan volume narator & musik independen, fade-in/out mulus, serta peredupan otomatis saat narator berbicara.
-6. **AI Audio Studio & AI Bible Assistant (Google Gemini via Firebase AI Logic)** — 2 narator Indonesia (*Daniel* & *Ruth*), arahan ekspresi sinematik, paket audio kurasi AI, serta tanya-jawab konteks ayat yang memisahkan teks Alkitab resmi dari refleksi AI.
-7. **Antarmuka Material Design 3 / Material You (7 Layar Utama)** — Mencakup `AiAssistantScreen, AiAudioStudioScreen, AudioPlayerScreen, BibleReaderScreen, HomeScreen, OfflineLibraryScreen, SettingsScreen` dengan tema *Luxury Dark Sanctuary*.
+1. **Beranda Modern & Kartu Ayat Acak Harian (`DailyRandomVerseCard`)** — Menampilkan ayat harian otomatis dari 66 kitab SQLite lokal dengan tombol **Acak**, **Salin**, **Dengar Ayat**, dan **Baca Pasal** dalam tata letak kartu Bento yang rapi serta adaptif.
+2. **Suara Narator Film Gemini AI (`gemini-3.8-flash-tts`) + Pelafalan 'Allah' Jernih & Cadangan Offline** — Menyintesis narasi bergaya penceritaan film penuh perasaan untuk profil **Daniel (`Charon`)** & **Ruth (`Aoede`)** dengan artikulasi ejaan *'Allah'* Bahasa Indonesia yang tegas (`IndonesianPronunciationHelper`), serta fallback otomatis ke TTS Lokal `id-ID` saat offline.
+3. **Musik Latar Sinematik Studio V2 (32 kHz Stereo Ensemble + Auto-Ducking)** — 6 kategori orkestra bebas royalti (*Creation, Worship, Miracle, Passion, Victory, Peace*) dengan string ensemble hangat, piano/harp rubato, solo cello/flute, reverb aula sinema, dan peredupan suara otomatis saat narator berbicara.
+4. **Unduh Audio Offline 1 Ketuk per Kitab di Latar Belakang (`BookAudioDownloadService`)** — Cukup pilih 1 kitab (mis. Kejadian, Mazmur, Matius, Yohanes) via Android Foreground Service (`dataSync`) + `WakeLock`, prefetch teks 4x paralel, serta 3x auto-retry.
+5. **66 Kitab Alkitab (1.189 Pasal) Tertanam Otomatis di APK (`bible_seed.json.gz`)** — Seluruh teks Alkitab Terjemahan Baru (TB) langsung tersedia offline di SQLite sejak pertama dibuka; pengguna cukup mengunduh **Audio Offline per Kitab**.
+6. **Timer Tidur Latar Belakang, Pemutaran Media3 & Update APK Aman** — Timer 5–60 menit / *Akhir Pasal* dengan *fade-out* 5 detik dan tutup aplikasi otomatis (`SleepTimerMode`), kontrol layar kunci Media3, serta `reconcileOfflineAudioStorage` agar audio tidak hilang saat update menimpa APK.
+7. **AI Bible Assistant & Material Design 3 (7 Layar Utama)** — Studi konteks ayat bersama Gemini AI (terpisah dari teks Alkitab resmi) di `AiAssistantScreen, AiAudioStudioScreen, AudioPlayerScreen, BibleReaderScreen, HomeScreen, OfflineLibraryScreen, SettingsScreen` dengan tema *Luxury Dark Sanctuary*, *Light Parchment*, dan *Material You*.
 
 ## Galeri Tangkapan Layar
 
@@ -32,11 +32,4 @@
 - `.audio.BookAudioDownloadService` (`foregroundServiceType="dataSync"`)
 
 ## Riwayat Pembaruan Terbaru
-- d4167a9 feat(bible): implement daily verse retrieval logic (2026-12-04)
-- b9fecf7 docs(ai): auto-update APK feature showcase & screenshots [skip ci] (2026-12-04)
-- 4b9686e feat(audio): upgrade cinematic engine and narration (2026-12-04)
-- 37ba6ec feat(ci): add workflow for automatic signing secret setup (2026-12-04)
-- dc5f242 docs(ai): auto-update APK feature showcase & screenshots [skip ci] (2026-12-04)
-- c21d3e8 feat: implement batched Bible data seeding (2026-12-04)
-- b94fbed docs(ai): auto-update APK feature showcase & screenshots [skip ci] (2026-12-04)
-- 13df332 feat: implement download service and persistence (2026-12-04)
+- Initial release

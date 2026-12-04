@@ -76,6 +76,12 @@ def collect_codebase_inventory() -> dict[str, Any]:
         or (REPO_ROOT / "app" / "src" / "main" / "assets" / "bible_seed.json").exists(),
         "has_upgrade_audio_recovery": (SRC_ROOT / "viewmodel" / "GendevBibleViewModel.kt").exists()
         and "reconcileOfflineAudioStorage" in (SRC_ROOT / "viewmodel" / "GendevBibleViewModel.kt").read_text(encoding="utf-8"),
+        "has_daily_random_verse": (SRC_ROOT / "ui" / "screens" / "HomeScreen.kt").exists()
+        and "DailyRandomVerseCard" in (SRC_ROOT / "ui" / "screens" / "HomeScreen.kt").read_text(encoding="utf-8"),
+        "has_gemini_film_voice": (SRC_ROOT / "audio" / "GeminiVoiceAudioEngine.kt").exists()
+        and (SRC_ROOT / "audio" / "IndonesianPronunciationHelper.kt").exists(),
+        "has_studio_v2_music": (SRC_ROOT / "audio" / "CinematicMusicSynthesizer.kt").exists()
+        and "score_v2_" in (SRC_ROOT / "audio" / "CinematicMusicSynthesizer.kt").read_text(encoding="utf-8"),
     }
 
     return {
@@ -98,9 +104,7 @@ def call_gemini_text(api_key: str, inventory: dict[str, Any]) -> str | None:
         "Berdasarkan inventaris kode asli berikut (JANGAN mengarang fitur yang tidak ada di inventaris), "
         "buat ringkasan Markdown singkat berbahasa Indonesia yang rapi, akurat, dan menarik untuk README GitHub:\n"
         "- Gunakan maksimal 7 poin fitur utama dengan emoji minimal & profesional.\n"
-        "- Soroti secara khusus fitur terbaru: Unduh Audio Offline 1 Ketuk per Kitab di latar belakang (Foreground Service + paralel + anti-timeout), "
-        "Timer Tidur latar belakang dengan fade-out & tutup aplikasi otomatis, perlindungan data/audio saat update APK, "
-        "Musik Latar Sinematik 6 kategori dengan auto-ducking, dan AI Bible Assistant (Gemini via Firebase AI Logic).\n"
+        "- Soroti secara khusus fitur terbaru: Kartu Ayat Acak Harian di Beranda (Acak, Salin, Baca, Dengar), Suara Film Gemini AI (`gemini-3.8-flash-tts`) penuh penghayatan dengan artikulasi 'Allah' jernih + cadangan TTS offline, Musik Latar Sinematik Studio V2 (32kHz stereo ensemble & auto-ducking), Unduh Audio Offline 1 Ketuk per Kitab di latar belakang, Timer Tidur latar belakang, dan update APK aman tanpa menghapus audio lama.\n"
         "- Jangan sertakan blok kode markdown wrapper ```markdown.\n\n"
         f"INVENTARIS KODE:\n{json.dumps(inventory, indent=2, ensure_ascii=False)}"
     )
@@ -167,29 +171,32 @@ def maybe_regenerate_screenshot_with_gemini(api_key: str, inventory: dict[str, A
 def build_deterministic_feature_summary(inventory: dict[str, Any]) -> str:
     signals = inventory["feature_signals"]
     lines = [
-        "1. **Unduh Audio Offline 1 Ketuk per Kitab di Latar Belakang (`BookAudioDownloadService`)** — "
-        "Cukup pilih 1 kitab (mis. Kejadian, Mazmur, Matius, Yohanes) tanpa klik per pasal. Menggunakan Android Foreground Service (`dataSync`) + `WakeLock`, prefetch teks 4x paralel, suara TTS lokal prioritas utama, serta timeout 60 detik & 3x auto-retry agar cepat dan tidak mudah putus walau layar mati."
+        "1. **Beranda Modern & Kartu Ayat Acak Harian (`DailyRandomVerseCard`)** — "
+        "Menampilkan ayat harian otomatis dari 66 kitab SQLite lokal dengan tombol **Acak**, **Salin**, **Dengar Ayat**, dan **Baca Pasal** dalam tata letak kartu Bento yang rapi serta adaptif."
+        if signals.get("has_daily_random_verse")
+        else "1. **Beranda Sinematik & Akses Cepat** — Navigasi cepat menuju Pembaca Alkitab, Studio Audio, Asisten AI, dan Pustaka Offline.",
+        "2. **Suara Narator Film Gemini AI (`gemini-3.8-flash-tts`) + Pelafalan 'Allah' Jernih & Cadangan Offline** — "
+        "Menyintesis narasi bergaya penceritaan film penuh perasaan untuk profil **Daniel (`Charon`)** & **Ruth (`Aoede`)** dengan artikulasi ejaan *'Allah'* Bahasa Indonesia yang tegas (`IndonesianPronunciationHelper`), serta fallback otomatis ke TTS Lokal `id-ID` saat offline."
+        if signals.get("has_gemini_film_voice")
+        else "2. **AI Audio Studio Narasi Indonesia** — Narasi per ayat dengan 2 profil suara Indonesia.",
+        "3. **Musik Latar Sinematik Studio V2 (32 kHz Stereo Ensemble + Auto-Ducking)** — "
+        "6 kategori orkestra bebas royalti (*Creation, Worship, Miracle, Passion, Victory, Peace*) dengan string ensemble hangat, piano/harp rubato, solo cello/flute, reverb aula sinema, dan peredupan suara otomatis saat narator berbicara."
+        if signals.get("has_studio_v2_music")
+        else "3. **6 Kategori Musik Latar Sinematik Bebas Royalti + Auto-Ducking** — Musik pengiring orkestra dengan volume independen.",
+        "4. **Unduh Audio Offline 1 Ketuk per Kitab di Latar Belakang (`BookAudioDownloadService`)** — "
+        "Cukup pilih 1 kitab (mis. Kejadian, Mazmur, Matius, Yohanes) via Android Foreground Service (`dataSync`) + `WakeLock`, prefetch teks 4x paralel, serta 3x auto-retry."
         if signals["has_background_book_download"]
-        else "1. **Unduh Audio Offline per Kitab & Smart Prefetch** — Unduh audio Alkitab per kitab lengkap untuk pemutaran offline.",
-        "2. **Timer Tidur Latar Belakang & Tutup Aplikasi Otomatis (`SleepTimerMode`)** — "
-        "Atur durasi 5–60 menit atau *Akhir Pasal* saat mendengarkan di latar belakang. Audio meredup halus (*fade-out* 5 detik terakhir), posisi ayat tersimpan otomatis, lalu layanan media dan aplikasi dapat ditutup otomatis."
-        if signals["has_sleep_timer"]
-        else "2. **Cinematic Audio Player (Media3 / ExoPlayer)** — Pemutaran latar belakang dengan kontrol layar kunci dan Bluetooth.",
-        "3. **Update APK Aman Tanpa Menghapus Audio Offline** — "
-        "Database SQLite Room non-destruktif, aturan `backup_rules` & `data_extraction_rules`, `versionCode` naik otomatis di CI, dan pemulihan indeks otomatis (`reconcileOfflineAudioStorage`) menjaga seluruh audio & teks offline tetap utuh saat memperbarui APK."
-        if signals["has_upgrade_audio_recovery"]
-        else "3. **Penyimpanan Offline Persisten (Room SQLite)** — Menjaga seluruh koleksi ayat dan audio di perangkat.",
-        "4. **66 Kitab Alkitab (1.189 Pasal) Tertanam Otomatis di APK (`bible_seed.json.gz`)** — "
-        "Seluruh teks Alkitab Terjemahan Baru (TB) sudah tertanam langsung ke SQLite saat peluncuran pertama tanpa perlu mengunduh teks manual; pengguna cukup mengunduh **Audio Offline per Kitab**."
+        else "4. **Unduh Audio Offline per Kitab & Smart Prefetch** — Unduh audio Alkitab per kitab lengkap untuk pemutaran offline.",
+        "5. **66 Kitab Alkitab (1.189 Pasal) Tertanam Otomatis di APK (`bible_seed.json.gz`)** — "
+        "Seluruh teks Alkitab Terjemahan Baru (TB) langsung tersedia offline di SQLite sejak pertama dibuka; pengguna cukup mengunduh **Audio Offline per Kitab**."
         if signals.get("has_embedded_full_bible_asset")
-        else "4. **Integrasi Sumber Alkitab (`sonnylazuardi/alkitab-api` & SABDA + Dukungan `bible_seed.json`)** — "
-        "Mempertahankan teks Terjemahan Baru (TB) secara verbatim tanpa diubah AI, otomatis menyimpan teks pasal di SQLite saat dibaca/diunduh, serta mendukung auto-impor paket `assets/bible_seed.json` jika tersedia.",
-        "5. **6 Kategori Musik Latar Sinematik Bebas Royalti + Auto-Ducking** — "
-        "*Creation, Worship, Miracle, Passion, Victory, Peace* dengan volume narator & musik independen, fade-in/out mulus, serta peredupan otomatis saat narator berbicara.",
-        "6. **AI Audio Studio & AI Bible Assistant (Google Gemini via Firebase AI Logic)** — "
-        "2 narator Indonesia (*Daniel* & *Ruth*), arahan ekspresi sinematik, paket audio kurasi AI, serta tanya-jawab konteks ayat yang memisahkan teks Alkitab resmi dari refleksi AI.",
-        f"7. **Antarmuka Material Design 3 / Material You ({len(inventory['screens'])} Layar Utama)** — "
-        f"Mencakup `{', '.join(inventory['screens'])}` dengan tema *Luxury Dark Sanctuary*.",
+        else "5. **Integrasi Sumber Alkitab (`sonnylazuardi/alkitab-api` & SABDA)** — Penyimpanan pasal otomatis ke SQLite lokal.",
+        "6. **Timer Tidur Latar Belakang, Pemutaran Media3 & Update APK Aman** — "
+        "Timer 5–60 menit / *Akhir Pasal* dengan *fade-out* 5 detik dan tutup aplikasi otomatis (`SleepTimerMode`), kontrol layar kunci Media3, serta `reconcileOfflineAudioStorage` agar audio tidak hilang saat update menimpa APK."
+        if signals["has_sleep_timer"] and signals["has_upgrade_audio_recovery"]
+        else "6. **Cinematic Audio Player (Media3 / ExoPlayer)** — Pemutaran latar belakang dengan kontrol layar kunci dan Bluetooth.",
+        f"7. **AI Bible Assistant & Material Design 3 ({len(inventory['screens'])} Layar Utama)** — "
+        f"Studi konteks ayat bersama Gemini AI (terpisah dari teks Alkitab resmi) di `{', '.join(inventory['screens'])}` dengan tema *Luxury Dark Sanctuary*, *Light Parchment*, dan *Material You*.",
     ]
     return "\n".join(lines)
 
@@ -197,11 +204,11 @@ def build_deterministic_feature_summary(inventory: dict[str, Any]) -> str:
 def build_showcase_markdown(inventory: dict[str, Any], feature_summary: str, mode_label: str) -> str:
     shots = inventory["screenshots"]
     shot_titles = {
-        "01_beranda_home.jpg": "1. Tampilan Awal UI (Beranda)",
+        "01_beranda_home.jpg": "1. Beranda & Ayat Acak Harian",
         "02_alkitab_reader.jpg": "2. Pembaca Alkitab (66 Kitab TB)",
         "03_player_sleep_timer.jpg": "3. Audio Player & Timer Tidur",
-        "04_offline_per_book.jpg": "4. Unduh Audio 1 Ketuk per Kitab",
-        "05_ai_audio_studio.jpg": "5. AI Audio Studio & 6 Musik",
+        "04_offline_per_book.jpg": "4. Pustaka Offline & Unduh per Kitab",
+        "05_ai_audio_studio.jpg": "5. AI Audio Studio (Film Voice & Musik V2)",
         "06_ai_assistant.jpg": "6. AI Bible Assistant (Gemini)",
     }
     gallery_cells = []
