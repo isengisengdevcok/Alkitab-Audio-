@@ -1,6 +1,6 @@
 # Gendev Audio Bible — AI Feature & Screenshot Showcase
 
-> Diperbarui otomatis pada **2026-12-04 09:27 UTC** melalui mode **Codebase Auto-Scan**.
+> Diperbarui otomatis pada **2026-12-04 09:31 UTC** melalui mode **Codebase Auto-Scan**.
 
 ## Ringkasan Fitur Terkini
 
@@ -32,4 +32,11 @@
 - `.audio.BookAudioDownloadService` (`foregroundServiceType="dataSync"`)
 
 ## Riwayat Pembaruan Terbaru
-- Initial release
+- 03dbba4 feat(audio): implement zero-download offline TTS (2026-12-04)
+- e9fb996 docs(ai): auto-update APK feature showcase & screenshots [skip ci] (2026-12-04)
+- abe20f5 refactor: remove initialization from constructor (2026-12-04)
+- 1748bec docs(ai): auto-update APK feature showcase & screenshots [skip ci] (2026-12-04)
+- c68b02a feat: optimize Indonesian audio clarity and synth (2026-12-04)
+- 0a308c1 docs(ai): auto-update APK feature showcase & screenshots [skip ci] (2026-12-04)
+- cd66d45 feat: release version 1.1.0 (2026-12-04)
+- 19ec17f docs(ai): auto-update APK feature showcase & screenshots [skip ci] (2026-12-04)

@@ -17,7 +17,7 @@
 ## Tangkapan Layar & Fitur Utama
 
 <!-- AI-FEATURES-START -->
-<!-- Generated automatically by scripts/update_ai_showcase.py (Codebase Auto-Scan) on 2026-12-04 09:27 UTC -->
+<!-- Generated automatically by scripts/update_ai_showcase.py (Codebase Auto-Scan) on 2026-12-04 09:31 UTC -->
 
 ### Tangkapan Layar & Pratinjau Fitur APK
 
@@ -39,7 +39,7 @@
 6. **Timer Tidur Latar Belakang, WakeLock & Kontrol Audio Focus (`CinematicAudioController`)** — Timer 5–60 menit / *Akhir Pasal* dengan *fade-out* 5 detik dan opsi tutup aplikasi otomatis (`SleepTimerMode`) untuk pemutaran nyaman walau layar mati.
 7. **AI Bible Assistant & Material Design 3 (7 Layar Utama)** — Studi konteks ayat bersama Gemini AI (terpisah dari teks Alkitab resmi) di `AiAssistantScreen, AiAudioStudioScreen, AudioPlayerScreen, BibleReaderScreen, HomeScreen, OfflineLibraryScreen, SettingsScreen` dengan tema *Luxury Dark Sanctuary*, *Light Parchment*, dan *Material You*.
 
-_Terakhir disinkronkan otomatis: **2026-12-04 09:27 UTC** • Lihat detail arsitektur di [`docs/FEATURES_SHOWCASE.md`](docs/FEATURES_SHOWCASE.md)._
+_Terakhir disinkronkan otomatis: **2026-12-04 09:31 UTC** • Lihat detail arsitektur di [`docs/FEATURES_SHOWCASE.md`](docs/FEATURES_SHOWCASE.md)._
 <!-- AI-FEATURES-END -->
 
 ---
