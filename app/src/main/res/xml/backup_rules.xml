@@ -5,7 +5,4 @@
     <include domain="file" path="audio_chapters" />
     <include domain="file" path="datastore" />
     <include domain="sharedpref" path="." />
-    <!-- Exclude transient caches that can be regenerated anytime -->
-    <exclude domain="file" path="cinematic_scores" />
-    <exclude domain="file" path="tts_segments" />
 </full-backup-content>

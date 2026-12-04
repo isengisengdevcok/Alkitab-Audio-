@@ -197,6 +197,7 @@ class GendevBibleViewModel(application: Application) : AndroidViewModel(applicat
     val audioBatchProgress: StateFlow<AudioBatchProgressState> = BookDownloadCoordinator.progress
 
     private var smartPrefetchJob: Job? = null
+    private var seedImportJob: Job? = null
 
     private val _snackbarMessage = MutableStateFlow<String?>(null)
     val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
@@ -250,10 +251,13 @@ class GendevBibleViewModel(application: Application) : AndroidViewModel(applicat
             audioController.setAutoAdvanceChapter(saved.autoAdvanceChapter)
 
             reconcileOfflineAudioStorage()
-            val imported = BundledBibleSeedLoader.importIfPresent(application.applicationContext, database.bibleDao())
-            if (imported > 0) {
-                postNotice("$imported pasal Alkitab offline otomatis siap dibaca dari paket APK.")
+            seedImportJob = viewModelScope.launch {
+                val imported = BundledBibleSeedLoader.importIfPresent(application.applicationContext, database.bibleDao())
+                if (imported > 0) {
+                    postNotice("Seluruh 66 Kitab Alkitab ($imported pasal) otomatis siap dibaca offline!")
+                }
             }
+            seedImportJob?.join()
             loadChapter(book, _selectedChapter.value, forceRefresh = false)
             refreshLocalTtsDiagnostics()
         }
@@ -333,6 +337,7 @@ class GendevBibleViewModel(application: Application) : AndroidViewModel(applicat
     fun loadChapter(book: BibleBook, chapter: Int, forceRefresh: Boolean = false) {
         viewModelScope.launch {
             _chapterLoadState.value = ChapterLoadState.Loading
+            seedImportJob?.join()
             val s = settings.value
             val cached = bibleRepository.getChapterVerses(s.translation, book.abbr, chapter)
             if (cached.isNotEmpty() && !forceRefresh) {

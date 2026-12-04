@@ -75,7 +75,19 @@ android {
 secrets {
   propertiesFileName = ".env"
   defaultPropertiesFileName = ".env.example"
-  ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
+  ignoreList.addAll(
+    listOf(
+      "FIREBASE_APPCHECK_DEBUG_TOKEN",
+      "ANDROID_KEYSTORE_BASE64",
+      "ANDROID_STORE_PASSWORD",
+      "ANDROID_KEY_PASSWORD",
+      "ANDROID_DEBUG_KEYSTORE_BASE64",
+      "KEYSTORE_PATH",
+      "STORE_PASSWORD",
+      "KEY_PASSWORD",
+      "GEMINI_API_KEY"
+    )
+  )
 }
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }

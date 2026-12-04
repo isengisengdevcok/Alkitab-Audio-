@@ -43,6 +43,9 @@ interface BibleDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSyncedChapter(chapter: SyncedChapterEntity)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSyncedChapters(chapters: List<SyncedChapterEntity>)
+
     @Transaction
     suspend fun replaceChapter(chapter: SyncedChapterEntity, verses: List<BibleVerseEntity>) {
         deleteChapterVerses(chapter.translation, chapter.bookAbbr, chapter.chapter)
@@ -50,8 +53,20 @@ interface BibleDao {
         insertSyncedChapter(chapter)
     }
 
+    @Transaction
+    suspend fun insertSeedBatch(chapters: List<SyncedChapterEntity>, verses: List<BibleVerseEntity>) {
+        if (chapters.isNotEmpty()) insertSyncedChapters(chapters)
+        if (verses.isNotEmpty()) insertVerses(verses)
+    }
+
     @Query("SELECT EXISTS(SELECT 1 FROM synced_chapters WHERE id = :chapterId)")
     suspend fun isChapterSynced(chapterId: String): Boolean
+
+    @Query("SELECT COUNT(*) FROM synced_chapters WHERE translation = :translation")
+    suspend fun countSyncedChapters(translation: String): Int
+
+    @Query("SELECT id FROM synced_chapters WHERE translation = :translation")
+    suspend fun getSyncedChapterIds(translation: String): List<String>
 
     @Query("SELECT * FROM synced_chapters WHERE translation = :translation ORDER BY syncedAt DESC")
     fun observeSyncedChapters(translation: String): Flow<List<SyncedChapterEntity>>

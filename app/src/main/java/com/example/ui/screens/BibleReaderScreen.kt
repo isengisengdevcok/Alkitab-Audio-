@@ -246,7 +246,7 @@ fun BibleReaderScreen(
                     ) {
                         CircularProgressIndicator(color = MaterialTheme.colorScheme.secondary)
                         Text(
-                            text = "Menyinkronkan ${selectedBook.name} $selectedChapter dari Alkitab API...",
+                            text = "Menyiapkan ${selectedBook.name} $selectedChapter dari penyimpanan offline...",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

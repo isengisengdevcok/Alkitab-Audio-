@@ -288,7 +288,7 @@ fun OfflineLibraryScreen(
                         )
                     }
                     Text(
-                        text = "Cukup pilih 1 kitab (mis. Kejadian, Mazmur, Matius) — teks pasal otomatis disiapkan paralel & audio seluruh kitab diunduh cepat di latar belakang walau layar mati.",
+                        text = "Seluruh teks 66 kitab sudah tertanam otomatis di dalam APK — Anda cukup pilih 1 kitab (mis. Kejadian, Mazmur, Matius) untuk mengunduh audionya dengan cepat di latar belakang.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -432,6 +432,8 @@ fun OfflineLibraryScreen(
                     modifier = Modifier.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    val isEmbeddedTbComplete = translation.equals("tb", ignoreCase = true) &&
+                        syncedChapters.size >= BibleCatalog.totalChapters
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -439,11 +441,20 @@ fun OfflineLibraryScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Teks Alkitab (${translation.uppercase()}) — Otomatis",
-                                style = MaterialTheme.typography.titleSmall
+                                text = if (isEmbeddedTbComplete) {
+                                    "Teks Alkitab (TB) — 66 Kitab Tertanam di APK"
+                                } else {
+                                    "Teks Alkitab (${translation.uppercase()}) — Otomatis"
+                                },
+                                style = MaterialTheme.typography.titleSmall,
+                                color = if (isEmbeddedTbComplete) EmeraldOnline else MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Teks pasal otomatis tersimpan saat dibaca atau saat mengunduh audio kitab (tidak hilang saat update APK).",
+                                text = if (isEmbeddedTbComplete) {
+                                    "Seluruh ${BibleCatalog.totalChapters} pasal sudah tertanam offline & aman saat update APK. Yang perlu diunduh hanya Audio per Kitab di atas."
+                                } else {
+                                    "Teks pasal otomatis tersimpan saat dibaca atau saat mengunduh audio kitab (tidak hilang saat update APK)."
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -456,7 +467,7 @@ fun OfflineLibraryScreen(
                             TextButton(onClick = onResumeSync) {
                                 Text("Lanjut")
                             }
-                        } else if (syncedChapters.size < BibleCatalog.totalChapters && isOnline) {
+                        } else if (!isEmbeddedTbComplete && syncedChapters.size < BibleCatalog.totalChapters && isOnline) {
                             TextButton(
                                 onClick = onDownloadFullBible,
                                 modifier = Modifier.testTag("library_download_full_bible_button")

@@ -148,4 +148,29 @@ class GendevBibleUnitTest {
         assertEquals("00:05", com.example.viewmodel.GendevBibleViewModel.formatDuration(5_000L))
         assertEquals("00:00", com.example.viewmodel.GendevBibleViewModel.formatDuration(-100L))
     }
+
+    @Test
+    @Suppress("UNCHECKED_CAST")
+    fun bundledBibleSeedContainsAll66BooksAnd1189Chapters() {
+        val assetFile = listOf(
+            File("src/main/assets/bible_seed.json.gz"),
+            File("app/src/main/assets/bible_seed.json.gz")
+        ).firstOrNull { it.exists() }
+        assertNotNull("bible_seed.json.gz asset must exist in APK assets", assetFile)
+
+        val jsonText = java.util.zip.GZIPInputStream(assetFile!!.inputStream()).bufferedReader(Charsets.UTF_8).use {
+            it.readText()
+        }
+        val moshi = com.squareup.moshi.Moshi.Builder()
+            .addLast(com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory())
+            .build()
+        val type = com.squareup.moshi.Types.newParameterizedType(Map::class.java, String::class.java, Any::class.java)
+        val root = moshi.adapter<Map<String, Any>>(type).fromJson(jsonText)
+        assertNotNull(root)
+        assertEquals("tb", root!!["translation"])
+        val chapters = root["chapters"] as List<Map<String, Any>>
+        assertEquals(BibleCatalog.totalChapters, chapters.size)
+        val firstChapterVerses = chapters.first()["verses"] as List<Map<String, Any>>
+        assertTrue(firstChapterVerses.size >= 31)
+    }
 }

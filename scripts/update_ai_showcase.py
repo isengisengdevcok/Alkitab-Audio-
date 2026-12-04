@@ -72,6 +72,8 @@ def collect_codebase_inventory() -> dict[str, Any]:
         and "SleepTimerMode" in (SRC_ROOT / "audio" / "CinematicAudioController.kt").read_text(encoding="utf-8"),
         "has_background_book_download": (SRC_ROOT / "audio" / "BookAudioDownloadService.kt").exists(),
         "has_bundled_seed_loader": (SRC_ROOT / "data" / "local" / "BundledBibleSeedLoader.kt").exists(),
+        "has_embedded_full_bible_asset": (REPO_ROOT / "app" / "src" / "main" / "assets" / "bible_seed.json.gz").exists()
+        or (REPO_ROOT / "app" / "src" / "main" / "assets" / "bible_seed.json").exists(),
         "has_upgrade_audio_recovery": (SRC_ROOT / "viewmodel" / "GendevBibleViewModel.kt").exists()
         and "reconcileOfflineAudioStorage" in (SRC_ROOT / "viewmodel" / "GendevBibleViewModel.kt").read_text(encoding="utf-8"),
     }
@@ -153,7 +155,7 @@ def maybe_regenerate_screenshot_with_gemini(api_key: str, inventory: dict[str, A
                     img_bytes = base64.b64decode(inline["data"])
                     mime = inline.get("mimeType") or inline.get("mime_type") or "image/jpeg"
                     ext = ".png" if "png" in mime else ".jpg"
-                    out_path = SCREENSHOTS_DIR / f"01_player_sleep_timer{ext}"
+                    out_path = SCREENSHOTS_DIR / f"03_player_sleep_timer{ext}"
                     out_path.write_bytes(img_bytes)
                     print(f"[OK] Regenerated screenshot with Gemini AI -> {out_path.relative_to(REPO_ROOT)}")
                     return True
@@ -177,7 +179,10 @@ def build_deterministic_feature_summary(inventory: dict[str, Any]) -> str:
         "Database SQLite Room non-destruktif, aturan `backup_rules` & `data_extraction_rules`, `versionCode` naik otomatis di CI, dan pemulihan indeks otomatis (`reconcileOfflineAudioStorage`) menjaga seluruh audio & teks offline tetap utuh saat memperbarui APK."
         if signals["has_upgrade_audio_recovery"]
         else "3. **Penyimpanan Offline Persisten (Room SQLite)** — Menjaga seluruh koleksi ayat dan audio di perangkat.",
-        "4. **Integrasi Sumber Alkitab (`sonnylazuardi/alkitab-api` & SABDA + Dukungan `bible_seed.json`)** — "
+        "4. **66 Kitab Alkitab (1.189 Pasal) Tertanam Otomatis di APK (`bible_seed.json.gz`)** — "
+        "Seluruh teks Alkitab Terjemahan Baru (TB) sudah tertanam langsung ke SQLite saat peluncuran pertama tanpa perlu mengunduh teks manual; pengguna cukup mengunduh **Audio Offline per Kitab**."
+        if signals.get("has_embedded_full_bible_asset")
+        else "4. **Integrasi Sumber Alkitab (`sonnylazuardi/alkitab-api` & SABDA + Dukungan `bible_seed.json`)** — "
         "Mempertahankan teks Terjemahan Baru (TB) secara verbatim tanpa diubah AI, otomatis menyimpan teks pasal di SQLite saat dibaca/diunduh, serta mendukung auto-impor paket `assets/bible_seed.json` jika tersedia.",
         "5. **6 Kategori Musik Latar Sinematik Bebas Royalti + Auto-Ducking** — "
         "*Creation, Worship, Miracle, Passion, Victory, Peace* dengan volume narator & musik independen, fade-in/out mulus, serta peredupan otomatis saat narator berbicara.",
@@ -192,21 +197,26 @@ def build_deterministic_feature_summary(inventory: dict[str, Any]) -> str:
 def build_showcase_markdown(inventory: dict[str, Any], feature_summary: str, mode_label: str) -> str:
     shots = inventory["screenshots"]
     shot_titles = {
-        "01_player_sleep_timer.jpg": "Cinematic Audio Player & Timer Tidur",
-        "02_offline_per_book.jpg": "Unduh Audio 1 Ketuk per Kitab (Latar Belakang)",
-        "03_ai_audio_studio.jpg": "AI Audio Studio & 6 Musik Sinematik",
+        "01_beranda_home.jpg": "1. Tampilan Awal UI (Beranda)",
+        "02_alkitab_reader.jpg": "2. Pembaca Alkitab (66 Kitab TB)",
+        "03_player_sleep_timer.jpg": "3. Audio Player & Timer Tidur",
+        "04_offline_per_book.jpg": "4. Unduh Audio 1 Ketuk per Kitab",
+        "05_ai_audio_studio.jpg": "5. AI Audio Studio & 6 Musik",
+        "06_ai_assistant.jpg": "6. AI Bible Assistant (Gemini)",
     }
     gallery_cells = []
     for name in shots:
         caption = shot_titles.get(name, name.rsplit(".", 1)[0].replace("_", " ").title())
         gallery_cells.append((caption, f"docs/screenshots/{name}"))
 
-    gallery_md = ""
-    if gallery_cells:
-        header = "| " + " | ".join(c[0] for c in gallery_cells) + " |"
-        sep = "| " + " | ".join(":---:" for _ in gallery_cells) + " |"
-        imgs = "| " + " | ".join(f'<img src="{c[1]}" width="240" alt="{c[0]}" />' for c in gallery_cells) + " |"
-        gallery_md = f"{header}\n{sep}\n{imgs}\n"
+    gallery_md_parts = []
+    for i in range(0, len(gallery_cells), 3):
+        chunk = gallery_cells[i : i + 3]
+        header = "| " + " | ".join(c[0] for c in chunk) + " |"
+        sep = "| " + " | ".join(":---:" for _ in chunk) + " |"
+        imgs = "| " + " | ".join(f'<img src="{c[1]}" width="240" alt="{c[0]}" />' for c in chunk) + " |"
+        gallery_md_parts.append(f"{header}\n{sep}\n{imgs}")
+    gallery_md = "\n\n".join(gallery_md_parts) + ("\n" if gallery_md_parts else "")
 
     return (
         f"{START_MARKER}\n"
